@@ -257,6 +257,7 @@ issue() {
     printf -- '- %s\n' "$@"
     printf '\n## Acceptance criteria\n1. Given a user, when they export, then they get a CSV\n'
   } > "$d/body"
+  # shellcheck disable=SC2086 # one label per word
   printf '%s\n' ${LABELS:-} > "$d/labels"
 }
 
@@ -602,6 +603,7 @@ setup_filled() {
   printf '# System map\n\nLast reviewed: %s\n\n| api | user:<id>:events |\n' "$(date +%Y-%m-%d)" > "$eco/docs/system-map.md"
   printf '# Sensitive areas\n\n## Payments\n' > "$eco/docs/product/sensitive-areas.md"
   printf '# 0001 · Ecosystem repo\n\n- Date: 2026-01-15\n' > "$eco/docs/product/decisions/0001-ecosystem-repo.md"
+# shellcheck disable=SC2016 # expanded by the fake, not here
   printf '#!/usr/bin/env bash\n[[ ! -f "$(dirname "$0")/no-auth" ]] || { echo "!! gh is not logged in" >&2; exit 1; }\n' \
     > "$eco/scripts/host.sh"
   chmod +x "$eco/scripts/host.sh"
