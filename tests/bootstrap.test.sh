@@ -702,7 +702,12 @@ git -C "$eco" switch -q feature/42-export-orders
 check_output "reject: keeps a branch checked out in a main checkout, and says so" 0 "main checkout" \
   bash -c "cd '$eco' && ./bootstrap.sh reject 42 'Not needed'"
 check "reject: the branch checked out in a main checkout is still there" 0 has_branch "$eco" feature/42-export-orders
-check_absent "reject: never suggests deleting a main checkout" "rm -rf" bash -c "cd '$eco' && ./bootstrap.sh reject 42 'Not needed'"
+
+eco="$(setup_built reject-checked-out)"
+git -C "$eco/api" worktree remove "$eco/api/.worktrees/feature/42-export-orders"
+git -C "$eco/api" switch -q feature/42-export-orders
+check_absent "reject: does not suggest deleting the main checkout of a repo that has the branch" "rm -rf" \
+  bash -c "cd '$eco' && ./bootstrap.sh reject 42 'Not needed'"
 
 # --- sync -----------------------------------------------------------------
 
