@@ -13,6 +13,9 @@
 #   AGENT    the command that starts your agent with a first message: claude, codex, agent (the
 #            Cursor CLI; also cursor-agent)...
 #   METHOD   openspec, superpowers or default (the default)
+#   AGENT_MODEL_<STEP>, AGENT_EFFORT_<STEP>   model and effort of claude in a headless step, e.g.
+#            AGENT_MODEL_VERIFY = opus. Without them, those of your claude settings. Steps that
+#            run in your session use its model
 #
 # From a terminal, it starts a new session of the agent. From the shell of an agent (no terminal,
 # or CLAUDECODE, CODEX_THREAD_ID or CURSOR_AGENT set, because Codex and Cursor may give it a PTY)
@@ -76,7 +79,15 @@ cd "$ROOT"
 if [[ "$AGENT_SESSION" == headless ]]; then
   # env -u: the session started here is a new one, not headless itself.
   case "$AGENT" in
-    claude) exec env -u AGENT_SESSION claude -p --permission-mode bypassPermissions "$prompt" ;;
+    # Without automatic memory: it is the person's own for this folder, with the notes of whoever
+    # wrote what is being reviewed.
+    claude)
+      step_name="$(tr '[:lower:]-' '[:upper:]_' <<< "$step")"
+      model_var="AGENT_MODEL_$step_name" effort_var="AGENT_EFFORT_$step_name" flags=()
+      [[ -z "${!model_var:-}" ]] || flags+=(--model "${!model_var}")
+      [[ -z "${!effort_var:-}" ]] || flags+=(--effort "${!effort_var}")
+      exec env -u AGENT_SESSION CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+        claude -p --permission-mode bypassPermissions ${flags[@]+"${flags[@]}"} "$prompt" ;;
     codex) exec env -u AGENT_SESSION codex exec --dangerously-bypass-approvals-and-sandbox "$prompt" ;;
     # --trust: without it, the Cursor CLI asks whether to trust the folder, and nobody answers.
     agent|cursor-agent) exec env -u AGENT_SESSION "$AGENT" -p --force --trust "$prompt" ;;

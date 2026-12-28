@@ -27,7 +27,8 @@ repo.
 - Modify a repo only from a worktree of its branch, never from its main checkout:
   `make apply` and `make review` create it in `<repo>/.worktrees/<branch>`. If `<repo>` is a
   symbolic link, do not write through it: they replace it with the worktree at that same
-  path. If someone else already pushed the branch, the worktree starts from it.
+  path. If someone else already pushed the branch, the worktree starts from it. In Claude Code,
+  a hook blocks writing in a main checkout.
 - The ecosystem repo follows the same rule: its folder always stays on the main branch, up to
   date, because the workflow commands are its own files and another branch would run another
   version of them. Change the ecosystem repo itself (`AGENTS.md`, `docs/`, `prompts/`,
@@ -108,7 +109,8 @@ follow theirs. The rest of this file applies with any workflow.
 - If the cause is not obvious, write down 3–5 hypotheses that a test can rule out, and check
   them one at a time.
 - Tag debugging logs with `[DEBUG-<n>]` and remove them before committing
-  (`git grep '\[DEBUG-'` must find nothing).
+  (`git grep -E '\[DEBUG-[0-9]+\]'` must find nothing; in Claude Code, a hook blocks the commit
+  if any is left).
 - First write a test that reproduces the bug and watch it fail.
 
 ## Reviewing someone else's PR

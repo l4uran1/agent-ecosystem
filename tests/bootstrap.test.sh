@@ -17,6 +17,8 @@ passed=0 failed=0
 
 # The steps start a new agent session, as from a terminal, unless a test says otherwise.
 unset CLAUDECODE CODEX_THREAD_ID CURSOR_AGENT
+# make tests exports the settings of local.mk, which would change what the steps start.
+unset AGENT AGENT_REVIEWER METHOD GIT_HOST
 export AGENT_SESSION=new
 
 # copy_bootstrap <eco>: bootstrap.sh and the script it sources, as in the real ecosystem repo.

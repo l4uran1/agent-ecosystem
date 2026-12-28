@@ -1,0 +1,8 @@
+# Searches with ripgrep (the Grep tool of Claude Code, for one) from the root. .gitignore leaves
+# the service repos out with /*, and ripgrep respects it: without this file, a search from here
+# does not find their code. It wins over .gitignore: it brings the repos back and leaves out
+# worktrees, temporary files and other hidden folders.
+!/*/
+/.*/
+!/.agents/
+!/.claude/
