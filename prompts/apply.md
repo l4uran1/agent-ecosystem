@@ -53,8 +53,10 @@ user, or the service that calls it, does.
 - Otherwise, follow the repo's `AGENTS.md` to start it and check the change by hand (a call to
   the endpoint, the screen in the browser, the message on the queue).
 - If it cannot run locally, say so in the PR and explain why.
- Keep the evidence (the
-output, a trace, a screenshot) for the PR description.
+
+Keep the evidence (the output, a trace, a screenshot) for the PR description, and write down in
+`.work/<n>/evidence.md` each test run by hand, with the commit of each worktree it ran on
+(`git -C <worktree> rev-parse HEAD`). `eco-review` compares it with what it reviews.
 
 Go through `.work/<n>/pending.md` with the person, if it exists, and ask once for each point
 what to do with it:
@@ -63,6 +65,10 @@ what to do with it:
 - **Separate issue:** it stays in `pending.md`, marked as such, to be created later with
   `make propose`.
 - **Discarded:** it stays marked as such, with the reason.
+
+If the person discards an acceptance criterion or a step of *How it's verified*, at any point,
+write it down in `pending.md` too, as `[Discarded by <person>]`, with the reason. `eco-review`
+only sees what is written: otherwise it asks for it again as blocking.
 
 ## When it is done
 

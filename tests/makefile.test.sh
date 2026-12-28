@@ -19,6 +19,7 @@ eco="$TMP/eco"
 mkdir -p "$eco"
 cp "$MAKEFILE" "$eco/Makefile"
 # The fake bootstrap.sh prints its arguments and, with SHOW_ENV set, the agent settings it gets.
+# shellcheck disable=SC2016 # expanded by the fake, not here
 printf '#!/usr/bin/env bash\necho "bootstrap $*"\n[[ -z "${SHOW_ENV:-}" ]] || echo "AGENT=[$AGENT] AGENT_REVIEWER=[$AGENT_REVIEWER] METHOD=[$METHOD] GIT_HOST=[$GIT_HOST]"\n' \
   > "$eco/bootstrap.sh"
 chmod +x "$eco/bootstrap.sh"

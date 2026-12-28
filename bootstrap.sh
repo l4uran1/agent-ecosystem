@@ -27,7 +27,9 @@
 #   ./bootstrap.sh apply N    branch N, then implement it with TDD and open one PR per repo
 #   ./bootstrap.sh review N   review the implementation against the spec, in a new session
 #                             (creates the worktrees if needed). With AGENT_REVIEWER set to
-#                             another agent, that agent reviews first and yours checks its report
+#                             another agent, that agent reviews first and yours checks its report.
+#                             Does not start with failed checks or conflicts; run again, it only
+#                             reviews what changed since the previous report
 #   ./bootstrap.sh respond N  deal with what keeps the open PRs of issue N from being merged:
 #                             failing checks, conflicts and reviewers' comments
 #   ./bootstrap.sh archive N  once every PR is merged: your agent writes the final summary and
@@ -226,6 +228,21 @@ cmd_status() {
     echo
     echo "Worktrees already merged and clean (make prune removes them):"
     while read -r path branch; do echo "  ${path#"$ROOT"/} ${branch:-(detached)}"; done <<< "$merged"
+  fi
+
+  # A review holds only for the commits it reviewed (cmd_review writes them down).
+  local dir wt sha stale=""
+  for dir in .work/*/; do
+    [[ -f "$dir/review-commits" ]] || continue
+    while read -r wt sha; do
+      [[ ! -d "$wt" || "$(git -C "$wt" rev-parse HEAD)" == "$sha" ]] \
+        || stale+="  #$(basename "$dir"): $wt"$'\n'
+    done < "$dir/review-commits"
+  done
+  if [[ -n "$stale" ]]; then
+    echo
+    echo "Reviews that no longer hold, with commits after them (run eco-review again):"
+    printf '%s' "$stale"
   fi
 }
 
@@ -517,24 +534,80 @@ cmd_respond() {
   exec scripts/agent.sh respond "$n" "Branch: $ISSUE_BRANCH" "Worktrees: $ISSUE_WORKTREES" "${open[@]}"
 }
 
+# Prints the worktrees of the issue that conflict with the remote main branch, one per line.
+conflicting_worktrees() {
+  local repo wt main code
+  for repo in $ISSUE_REPOS; do
+    wt="$(worktree_of "$repo" "$ISSUE_BRANCH")"; main="$(main_branch_of "$repo")"
+    git -C "$wt" fetch --quiet origin "$main" || echo "!! $repo: could not fetch $main" >&2
+    # 1 means conflicts; git older than 2.38 has no --write-tree and fails with another code.
+    code=0; git -C "$wt" merge-tree --write-tree HEAD "origin/$main" > /dev/null 2>&1 || code=$?
+    [[ $code -ne 1 ]] || echo "${wt#"$(cd "$ROOT" && pwd -P)"/}"
+  done
+}
+
 # Reviewed in a new session, from the worktrees (from the remote branch if someone else built
-# it) and its PRs, against the spec.
+# it) and its PRs, against the spec. It does not start with failed checks or conflicts: fixing
+# them changes the code under review.
 cmd_review() {
   warn_ecosystem
   need_issue review "${1:-}"
   need_new_session review
-  local n="$1" repo prs context=()
+  local n="$1" repo out prs state number url context=() pending=() failed=()
   checkout_issue "$n" || exit 1
   context=("Branch: $ISSUE_BRANCH" "Worktrees: $ISSUE_WORKTREES")
   for repo in $ISSUE_REPOS; do
-    prs="$(scripts/host.sh pr-list "$repo" "$ISSUE_BRANCH" 2> /dev/null | paste -sd ',' - | sed 's/,/, /g')" \
-      || prs="could not be listed"
+    if out="$(scripts/host.sh pr-list "$repo" "$ISSUE_BRANCH" 2> /dev/null)"; then
+      prs="$(paste -sd ',' - <<< "$out" | sed 's/,/, /g')"
+    else
+      prs="could not be listed"
+    fi
     context+=("PRs of $repo: ${prs:-none}")
+    while read -r state number url; do
+      [[ "$state" == open ]] || continue
+      state="$(scripts/host.sh pr-checks "$repo" "$number")" || state=unknown
+      case "$state" in
+        passed|none) ;;
+        failed) failed+=("$repo: $url") ;;
+        *) echo "!! The checks of $repo ($url) are $state: the review cannot call the PR ready to merge" >&2
+           pending+=("Checks of $repo: $state ($url)") ;;
+      esac
+    done <<< "$out"
   done
+  if [[ ${#failed[@]} -gt 0 ]]; then
+    echo "!! Failed checks, fix them first (eco-respond $n):" >&2
+    printf '   - %s\n' "${failed[@]}" >&2
+    exit 1
+  fi
+  out="$(conflicting_worktrees)"
+  if [[ -n "$out" ]]; then
+    echo "!! Conflicts with the main branch, merge it first (eco-respond $n if the PR is open):" >&2
+    printf '   - %s\n' "${out//$'\n'/$'\n   - '}" >&2
+    exit 1
+  fi
+  context+=(${pending[@]+"${pending[@]}"})
   mkdir -p ".work/$n"
 
+  # The previous report is kept as a round. If the branch only moved forward since then, the
+  # reviewer starts from it and looks only at what is new.
+  local report=".work/$n/review.md" commits=".work/$n/review-commits" round="" i=1 wt sha previous="" reviewed=""
+  if [[ -s "$report" ]]; then
+    while [[ -e ".work/$n/review-round-$i.md" ]]; do i=$((i + 1)); done
+    round=".work/$n/review-round-$i.md"
+    mv "$report" "$round"
+    if [[ -s "$commits" ]]; then
+      while read -r wt sha; do
+        git -C "$wt" merge-base --is-ancestor "$sha" HEAD 2> /dev/null || { previous=""; break; }
+        previous+="${previous:+; }$wt $sha"
+      done < "$commits"
+    fi
+    [[ -z "$previous" ]] || context+=("Previous review: $round" "Commits of the previous review: $previous")
+  fi
+  # Read before the review: commits added while it runs are not covered by it.
+  for wt in $ISSUE_WORKTREES; do reviewed+="$wt $(git -C "$wt" rev-parse HEAD)"$'\n'; done
+
   # With AGENT_REVIEWER set to another agent, that agent reviews first and AGENT checks its report.
-  local reviewer="${AGENT_REVIEWER:-}" first
+  local reviewer="${AGENT_REVIEWER:-}" first code=0
   if [[ -n "$reviewer" && "$reviewer" != "${AGENT:-}" ]]; then
     first=".work/$n/review-$reviewer.md"
     rm -f "$first"
@@ -546,7 +619,21 @@ cmd_review() {
       echo "!! $reviewer left no report in $first: ${AGENT:-the main agent} reviews alone"
     fi
   fi
-  exec scripts/agent.sh review "$n" "${context[@]}" "Report: .work/$n/review.md"
+  scripts/agent.sh review "$n" "${context[@]}" "Report: $report" || code=$?
+
+  if [[ -s "$report" ]]; then
+    printf '%s' "$reviewed" > "$commits"
+  else
+    echo "!! The review left no report in $report${round:+: the previous one stays}" >&2
+    [[ -z "$round" ]] || mv "$round" "$report"
+  fi
+  # The main branch may move on while the review runs, and the report would not cover it.
+  out="$(conflicting_worktrees)"
+  if [[ -n "$out" ]]; then
+    echo "!! The main branch moved on during the review and now conflicts: merge it (eco-respond $n) and review again:" >&2
+    printf '   - %s\n' "${out//$'\n'/$'\n   - '}" >&2
+  fi
+  return "$code"
 }
 
 # Only once every PR of the issue is merged: the agent writes the final summary (and opens the

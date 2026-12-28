@@ -40,6 +40,7 @@ make_fake() {
 echo "$(basename "$0") $(basename "$PWD") $*" >> "$FAKE_LOG"
 out="$FAKE_DIR/$1-${2%%/*}.out"
 [[ -f "$out" ]] && cat "$out"
+[[ -z "${FAKE_ERR:-}" ]] || echo "$FAKE_ERR" >&2
 exit "${FAKE_EXIT:-0}"
 EOF
   chmod +x "$TMP/bin/$1"
@@ -124,6 +125,21 @@ reset
 FAKE_EXIT=1 expect "gh: a failing command makes host.sh fail" "1" \
   bash -c "'$HOST' issue-comment 42 '$TMP/body.md' > /dev/null 2>&1; echo \$?"
 
+# gh pr checks prints one line per check, tab-separated, with its state in the second column, and
+# fails when a check fails, is pending, or there is none.
+gh_checks() { reset; printf '%b' "$1" > "$FAKE_DIR/pr-checks.out"; }
+gh_checks 'build\tpass\t1m\thttps://x\t\nlint\tskipping\t0\thttps://x\t\n'
+expect "gh: pr-checks passed, with skipped checks" "passed" "$HOST" pr-checks api 9
+called "gh: pr-checks asks for the PR in the repo folder" "^gh api pr checks 9$"
+gh_checks 'pending work\tpass\t1m\thttps://x\t\nbuild\tpending\t0\thttps://x\t\n'
+FAKE_EXIT=8 expect "gh: pr-checks pending" "pending" "$HOST" pr-checks api 9
+gh_checks 'build\tpending\t0\thttps://x\t\nlint\tfail\t1m\thttps://x\t\n'
+FAKE_EXIT=1 expect "gh: pr-checks failed, even with others pending" "failed" "$HOST" pr-checks api 9
+reset
+FAKE_EXIT=1 FAKE_ERR="no checks reported on the 'x' branch" expect "gh: pr-checks none" "none" "$HOST" pr-checks api 9
+FAKE_EXIT=1 FAKE_ERR="HTTP 401" expect "gh: pr-checks fails, with its reason, when gh does" "HTTP 401
+1" bash -c "'$HOST' pr-checks api 9; echo \$?"
+
 # --- GitLab (glab) ----------------------------------------------------------
 
 export GIT_HOST=glab
@@ -178,6 +194,16 @@ reset
 "$HOST" pr-close api 3 "$TMP/body.md"
 called "glab: pr-close comments on the MR" "^glab api api --method POST projects/:id/merge_requests/3/notes -f body=Body of the spec$"
 called "glab: pr-close closes the MR" "^glab api mr close 3$"
+
+for case in success:passed skipped:passed manual:passed failed:failed canceled:failed running:pending created:pending; do
+  reset
+  printf '{"head_pipeline":{"status":"%s"}}' "${case%:*}" > "$FAKE_DIR/mr-view.out"
+  expect "glab: pr-checks of a ${case%:*} pipeline" "${case#*:}" "$HOST" pr-checks api 3
+done
+called "glab: pr-checks reads the MR in the repo folder" "^glab api mr view 3 -F json$"
+reset
+printf '{"head_pipeline":null}' > "$FAKE_DIR/mr-view.out"
+expect "glab: pr-checks without a pipeline" "none" "$HOST" pr-checks api 3
 
 # --- Host detection -----------------------------------------------------------
 
