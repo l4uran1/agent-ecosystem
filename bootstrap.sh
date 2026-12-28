@@ -2,6 +2,8 @@
 # Sets up the ecosystem repo: clones missing repos and keeps every repo's main branch up to date.
 #
 # Usage:
+#   ./bootstrap.sh setup      step by step, leave everything ready for you: local.mk, the session of
+#                             the git host CLI and the repos. It can run again
 #   ./bootstrap.sh            clone the missing "core" repos and update every repo you have
 #   ./bootstrap.sh --all      also clone the "optional" repos
 #   ./bootstrap.sh status     show the branch and state of each repo and of its worktrees
@@ -967,7 +969,194 @@ cmd_tests() {
   return "$code"
 }
 
+# --- setup ----------------------------------------------------------------
+
+# Prints the answer, or <default> if it is left empty: ask <question> [default]
+ask() {
+  local answer=""
+  printf '   %s%s: ' "$1" "${2:+ [$2]}" >&2
+  read -r answer || true
+  echo "${answer:-${2:-}}"
+}
+# yes_no <question> <y|n>: the second one is the default.
+yes_no() { [[ "$(ask "$1 (y/n)" "$2")" =~ ^[yY] ]]; }
+
+# "group/name" of a git URL (SSH, HTTPS or path), to recognise a repo whatever its host is called.
+repo_key() { sed -E 's#\.git/?$##; s#:#/#g' <<< "$1" | awk -F/ 'NF >= 2 {print $(NF-1) "/" $NF}'; }
+# The URL without "group/name": git@github.com:, https://gitlab.com/, git@alias:...
+url_prefix() { sed -E 's#[^/:]+/[^/:]+/?$##' <<< "$1"; }
+can_read() { GIT_TERMINAL_PROMPT=0 git ls-remote "$1" HEAD > /dev/null 2>&1 < /dev/null; }
+
+OWN_WORKFLOW="I work with my own workflow: do not follow docs/flow.md."
+
+# Writes local.mk with the answers.
+setup_local_mk() {
+  if [[ -f local.mk ]]; then echo "   local.mk already exists: it is kept"; return 0; fi
+  local agent="" candidate workflow reviewer="" method="" host="" settings
+  for candidate in claude codex agent; do
+    if command -v "$candidate" > /dev/null; then agent="$candidate"; break; fi
+  done
+  agent="$(ask "Your agent: claude, codex, agent (Cursor) or another command" "$agent")"
+  if [[ -z "$agent" ]]; then echo "!! The workflow needs an agent: install one and run setup again"; return 1; fi
+  command -v "$agent" > /dev/null || echo "   $agent is not installed: install it before the first step"
+
+  while true; do
+    workflow="$(ask "Workflow: team (docs/flow.md) or own" team)"
+    case "$workflow" in t|team|o|own) break ;; *) echo "   Answer team or own" ;; esac
+  done
+  settings="AGENT = $agent"$'\n'
+  if [[ "$workflow" == o* ]]; then
+    if [[ "$agent" == claude ]]; then
+      grep -qsF "$OWN_WORKFLOW" CLAUDE.local.md || echo "$OWN_WORKFLOW" >> CLAUDE.local.md
+      echo "   Your own workflow: written in CLAUDE.local.md"
+    else
+      echo "   Add this to the personal instructions of $agent (README.md, \"With a workflow of your own\"):"
+      echo "      $OWN_WORKFLOW"
+    fi
+  else
+    reviewer="$(ask "Another agent that reviews first in make review (empty for none)")"
+    while true; do
+      method="$(ask "Method: default, openspec or superpowers (SETUP.md, step 3)" default)"
+      case "$method" in default|openspec|superpowers) break ;; *) echo "   There is no method \"$method\"" ;; esac
+    done
+    [[ -z "$reviewer" ]] || settings+="AGENT_REVIEWER = $reviewer"$'\n'
+    settings+="METHOD = $method"$'\n'
+  fi
+
+  # scripts/host.sh takes the host from this URL.
+  case "$(git remote get-url origin 2> /dev/null || true)" in
+    *github*|*gitlab*) ;;
+    *)
+      while [[ "$host" != gh && "$host" != glab ]]; do
+        host="$(ask "CLI of your git host: gh (GitHub) or glab (GitLab)" gh)"
+      done
+      settings+="GIT_HOST = $host"$'\n' ;;
+  esac
+  printf '%s' "$settings" > local.mk
+  echo "   local.mk written"
+}
+
+# repos.txt has the URLs of the team. Someone who reaches the host in another way (an SSH alias,
+# HTTPS) needs git to translate them. Only offered if it works.
+setup_urls() {
+  local url theirs mine
+  url="$(read_repos | awk 'NR == 1 {print $2}')"
+  if [[ -z "$url" ]] || can_read "$url"; then return 0; fi
+  theirs="$(url_prefix "$url")"
+  mine="$(url_prefix "$(git config --get remote.origin.url || true)")"
+  if [[ -z "$mine" || "$mine" == "$theirs" ]] || ! can_read "$mine${url#"$theirs"}"; then
+    echo "!! git cannot read $url: check your access"
+    return 0
+  fi
+  echo "   git cannot read $theirs..., the URL of repos.txt, but it can read $mine..."
+  if yes_no "Translate one to the other in your git configuration (git config --global)?" y; then
+    git config --global --add "url.$mine.insteadOf" "$theirs"
+  fi
+}
+
+# Moves a clone and repairs its worktrees, which hold absolute paths: move_repo <from> <to>
+move_repo() {
+  local from="$1" to="$2" path worktrees=()
+  while read -r path; do
+    [[ "$path" == "$from" ]] || worktrees+=("${path/#"$from"/$to}")
+  done < <(git -C "$from" worktree list --porcelain | sed -n 's/^worktree //p')
+  mv "$from" "$to" || { echo "!! Could not move $from"; return 1; }
+  echo "   $(basename "$to"): moved from $from"
+  [[ ${#worktrees[@]} -gt 0 ]] || return 0
+  git -C "$to" worktree repair "${worktrees[@]}" > /dev/null 2>&1 \
+    || echo "!! $to: check its worktrees with git worktree list"
+}
+
+# Looks in a folder for the missing repos, by their remote and not by the name of the folder, and
+# links them or moves them here.
+setup_existing_clones() {
+  local dir url group _main missing=() core_missing=""
+  while read -r dir url group _main; do
+    [[ ! -e "$dir" ]] || continue
+    missing+=("$dir $url")
+    [[ "$group" != core ]] || core_missing=1
+  done < <(read_repos)
+  # Not for the optional ones alone: whoever does not want them would be asked every time.
+  [[ -n "$core_missing" ]] || return 0
+
+  local from
+  from="$(ask "Folder where you already have the repos cloned (empty if none)")"
+  [[ -n "$from" ]] || return 0
+  from="$(cd "${from/#\~/$HOME}" 2> /dev/null && pwd -P)" \
+    || { echo "   There is no such folder: the repos are cloned"; return 0; }
+
+  local found=() git_dir repo key entry
+  while read -r git_dir; do
+    repo="$(dirname "$git_dir")"
+    key="$(repo_key "$(git -C "$repo" config --get remote.origin.url || true)")"
+    for entry in "${missing[@]}"; do
+      if [[ "$(repo_key "${entry#* }")" == "$key" ]]; then found+=("${entry%% *} $repo"); fi
+    done
+  done < <(find "$from" -maxdepth 3 -name .git -type d -not -path '*/.worktrees/*' 2> /dev/null)
+  if [[ ${#found[@]} -eq 0 ]]; then echo "   None of the missing repos is there: they are cloned"; return 0; fi
+
+  echo "   Found:"
+  for entry in "${found[@]}"; do echo "      ${entry%% *} <- ${entry#* }"; done
+  echo "   Moving a clone takes its branches, uncommitted changes and worktrees with it. Stop first"
+  echo "   whatever is running from there."
+  local how
+  how="$(ask "Link them (l), move them here (m) or clone them again (n)?" l)"
+  for entry in "${found[@]}"; do
+    dir="${entry%% *}"; repo="${entry#* }"
+    [[ ! -e "$dir" ]] || continue   # two clones of the same repo: the first one counts
+    case "$how" in
+      l|L) ln -s "$repo" "$dir" && echo "   $dir -> $repo" ;;
+      m|M) move_repo "$repo" "$ROOT/$dir" ;;
+    esac
+  done
+}
+
+# Clones and updates the repos. The optional ones, only if the person wants them.
+setup_repos() {
+  local dir _url group _main optional="" all=""
+  while read -r dir _url group _main; do
+    [[ "$group" == core || -e "$dir" ]] || optional+="${optional:+, }$dir"
+  done < <(read_repos)
+  if [[ -n "$optional" ]] && yes_no "Clone the optional repos too ($optional)?" n; then all=--all; fi
+  cmd_sync "$all"
+}
+
+# Step by step, leaves the ecosystem ready for one person. It can run again: it skips what is done
+# and never deletes anything.
+cmd_setup() {
+  if [[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${CURSOR_AGENT:-}" ]]; then
+    echo "!! setup asks questions: run it from a terminal, not from an agent"; return 1
+  fi
+  if read_repos | grep -q 'git@github.com:acme/'; then
+    echo "!! repos.txt still has the repos of the example: set up the ecosystem repo first (SETUP.md)"; return 1
+  fi
+
+  echo "1/4 Requirements"
+  local tool to_install=""
+  for tool in git jq; do command -v "$tool" > /dev/null || to_install+=" $tool"; done
+  if [[ -n "$to_install" ]]; then echo "!! Install and run setup again:$to_install"; return 1; fi
+  echo "   git and jq are installed"
+
+  echo "2/4 Your settings (local.mk)"
+  setup_local_mk || return 1
+
+  echo "3/4 Git host"
+  scripts/host.sh login || return 1
+  setup_urls
+
+  echo "4/4 Repos"
+  setup_existing_clones
+  setup_repos || { echo "!! Check the repos with errors and run setup again"; return 1; }
+
+  local warning
+  warning="$(ecosystem_warning)"
+  [[ -z "$warning" ]] || echo "   $warning"
+  echo
+  echo "Ready. Start your agent in this folder and tell it what you want to do (README.md, \"How a change flows\")."
+}
+
 case "${1:-}" in
+  setup) cmd_setup ;;
   status) cmd_status ;;
   prune) cmd_prune ;;
   branch) shift; cmd_branch "$@" ;;

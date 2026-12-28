@@ -1,7 +1,7 @@
 # Setting up the ecosystem repo for your team
 
 One person does this once, in a branch, and the team reviews it in a PR. Everyone else only
-runs `make sync` and writes their own `local.mk`.
+runs `make setup`.
 
 If Claude Code helps you with it, have it work in a worktree of the ecosystem repo
 (`git worktree add .worktrees/setup -b setup`): a hook in `.claude/settings.json` blocks writing in
@@ -46,7 +46,9 @@ detected.
 gh auth login        # or: glab auth login
 ```
 
-Each person writes their own `local.mk` (git ignores it):
+Each person runs `make setup`, you included. It asks for their agent and writes `local.mk`, logs
+in to the git host if needed, and clones the repos, or links or moves the clones they already
+have. It can run again. What it writes in `local.mk` (git ignores it) can also be written by hand:
 
 ```make
 AGENT = claude            # or codex: the command that starts the agent with a first message

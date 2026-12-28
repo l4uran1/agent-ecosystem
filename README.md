@@ -45,10 +45,12 @@ others), with or without [OpenSpec](https://github.com/Fission-AI/OpenSpec) or
 
 ```bash
 git clone <your-ecosystem-url> ecosystem && cd ecosystem
-make sync          # or make sync-all to also clone the optional repos
-printf 'AGENT = claude\nMETHOD = default\n' > local.mk    # your agent; see "Your agent" below
-make doctor
+make setup
 ```
+
+`make setup` asks for your agent (see "Your agent" below), logs in to the git host if needed and
+clones the repos. If you already have them cloned somewhere, it links them or moves them here. It
+can run again: it skips what is done and deletes nothing.
 
 Every `make` command is a shortcut for `bootstrap.sh` (see [Daily use](#daily-use)): without
 `make`, run `./bootstrap.sh` directly. If you start your agent by hand, start it from the
@@ -130,7 +132,8 @@ that change something only start when you name them.
 <details>
 <summary><b>Your agent: AGENT, METHOD and AGENT_REVIEWER</b></summary>
 
-Each person sets their tools in `local.mk`, at the ecosystem root. Git ignores it.
+Each person sets their tools in `local.mk`, at the ecosystem root. `make setup` writes it, and git
+ignores it.
 
 ```make
 AGENT = claude            # the command that starts your agent with a first message: claude, codex, agent (Cursor)...
@@ -256,6 +259,7 @@ which you can also run directly.
 
 | `make` | `bootstrap.sh` | What it does |
 | --- | --- | --- |
+| `make setup` | `./bootstrap.sh setup` | Step by step, leaves everything ready for you: `local.mk`, the session of the git host CLI and the repos. From a terminal: it asks questions |
 | `make sync` | `./bootstrap.sh` | Clones missing core repos and brings the main branch of every repo you have, optional ones included, up to date, whatever branch you are on |
 | `make sync-all` | `./bootstrap.sh --all` | Same, cloning the optional repos too |
 | `make status` | `./bootstrap.sh status` | Branch and state of every repo and of its worktrees |
@@ -284,7 +288,8 @@ there, it leaves them alone.
 
 `repos.txt` always uses the canonical URL. If you reach the git host through another host
 name (an alias in `~/.ssh/config`, a second account, or HTTPS), do not edit `repos.txt`;
-tell git to rewrite the URL, once:
+tell git to rewrite the URL, once. `make setup` offers to do it when it sees that the URL of
+`repos.txt` does not work for you and yours does. By hand:
 
 ```bash
 # SSH alias (e.g. Host github-work in ~/.ssh/config)
