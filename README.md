@@ -128,6 +128,8 @@ Each person sets their tools in `local.mk`, at the ecosystem root. Git ignores i
 AGENT = claude            # the command that starts your agent with a first message: claude, codex, agent (Cursor)...
 METHOD = default          # how your agent works: default, openspec or superpowers
 AGENT_REVIEWER = codex    # optional: a second agent that reviews first in make review
+AGENT_MODEL_VERIFY = opus     # optional: model of claude in a headless step (VERIFY or REVIEW)
+AGENT_EFFORT_VERIFY = high    # optional: its effort
 ```
 
 - **`METHOD`** adds the method's instructions to each step (`prompts/method/<METHOD>/`):
@@ -143,7 +145,8 @@ AGENT_REVIEWER = codex    # optional: a second agent that reviews first in make 
   `codex exec --dangerously-bypass-approvals-and-sandbox`, `agent -p --force`). Only
   `claude`, `codex` and `agent` (the Cursor CLI) can run headless. If you do not want an
   unattended agent with those permissions on your machine, run `make verify` and `make review`
-  from a terminal instead.
+  from a terminal instead. Headless `claude` does not use your automatic memory, so the notes
+  of whoever wrote the change do not reach its reviewer.
 - **Without make** (a skill runs `./bootstrap.sh` directly), the scripts read the same
   settings from `local.mk` (`scripts/local-mk.sh`). The environment wins over the file.
 
@@ -203,6 +206,8 @@ it is built, and that you update `docs/system-map.md` when you change a contract
 your-ecosystem/                 ← this template
 ├── AGENTS.md                   ← shared rules for every agent
 ├── CLAUDE.md                   ← imports AGENTS.md for Claude Code
+├── .claude/settings.json       ← Claude Code hooks: no writing in main checkouts, no debugging logs in commits
+├── .ignore                     ← lets searches from the root find the code of the service repos
 ├── .agents/skills/            ← one skill per workflow step (eco-*), linked from .claude/skills/
 ├── bootstrap.sh                ← clones the repos, creates worktrees, runs the workflow
 ├── Makefile                    ← make shortcuts for bootstrap.sh and every repo

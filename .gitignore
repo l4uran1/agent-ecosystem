@@ -10,6 +10,7 @@
 # Ecosystem files
 !/.gitignore
 !/.gitattributes
+!/.ignore
 !/.github/
 !/.gitlab/
 !/LICENSE

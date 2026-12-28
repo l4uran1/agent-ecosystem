@@ -3,6 +3,10 @@
 One person does this once, in a branch, and the team reviews it in a PR. Everyone else only
 runs `make sync` and writes their own `local.mk`.
 
+If Claude Code helps you with it, have it work in a worktree of the ecosystem repo
+(`git worktree add .worktrees/setup -b setup`): a hook in `.claude/settings.json` blocks writing in
+the main checkout.
+
 ## 1. Create your ecosystem repo
 
 Create a repo from this template (**Use this template** on GitHub, or clone it and push it to
