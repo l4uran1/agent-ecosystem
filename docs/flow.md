@@ -8,6 +8,7 @@ written with `templates/spec.md`. The steps are `explore`, `propose`, `verify`, 
 `review`, `respond` and `archive`, plus `reject` to drop a change. Each one is a skill,
 `eco-<step>` (`.agents/skills/`), that runs `./bootstrap.sh <step>` with the instructions of
 `prompts/<step>.md`; from a terminal, `make <step>` does the same.
+Enforced by: `tests/conventions.test.sh` · `skills_run_bootstrap`.
 
 - If the person asks for a step without naming the skill, read and follow
   `.agents/skills/eco-<step>/SKILL.md`. Run from an agent, the script does not open another

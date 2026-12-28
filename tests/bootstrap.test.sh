@@ -719,6 +719,29 @@ check "sync: exits 0 and updates main without leaving the feature branch" 0 \
     && [[ \$(git -C api branch --show-current) == feature/x ]] \
     && [[ \$(git -C api rev-parse main) == \$(git -C ../remote-api rev-parse main) ]]"
 
+# hooks_path <eco>
+hooks_path() { git -C "$1" config --local core.hooksPath; }
+# with_githooks <name>: an ecosystem repo with its own .githooks/pre-commit. Prints its folder.
+with_githooks() {
+  local eco; eco="$(setup "$1")"
+  git init -q -b main "$eco"
+  mkdir "$eco/.githooks" && touch "$eco/.githooks/pre-commit"
+  echo "$eco"
+}
+eco="$(with_githooks sync-hooks)"
+check_output "sync: says that it turns on the commit hook of the ecosystem repo" 0 "commit hook" \
+  bash -c "cd '$eco' && ./bootstrap.sh"
+check_output "sync: turns on the commit hook of the ecosystem repo" 0 "^\.githooks$" hooks_path "$eco"
+check_absent "sync: says it only once" "commit hook" bash -c "cd '$eco' && ./bootstrap.sh"
+eco="$(with_githooks sync-own-hooks-path)"
+git -C "$eco" config core.hooksPath mine
+(cd "$eco" && ./bootstrap.sh > /dev/null 2>&1)
+check_output "sync: leaves a hooks folder of the person alone" 0 "^mine$" hooks_path "$eco"
+eco="$(with_githooks sync-own-hook)"
+touch "$eco/.git/hooks/pre-push"
+(cd "$eco" && ./bootstrap.sh > /dev/null 2>&1)
+check "sync: does not turn off hooks the person already has" 1 hooks_path "$eco"
+
 eco="$(setup sync-optional)"
 sed -i.bak 's/core$/optional/' "$eco/repos.txt"
 rm -rf "$eco/api"
@@ -785,7 +808,7 @@ setup_filled() {
   printf '# System map\n\nLast reviewed: %s\n\n| api | user:<id>:events |\n' "$(date +%Y-%m-%d)" > "$eco/docs/system-map.md"
   printf '# Sensitive areas\n\n## Payments\n' > "$eco/docs/product/sensitive-areas.md"
   printf '# 0001 · Ecosystem repo\n\n- Date: 2026-01-15\n' > "$eco/docs/product/decisions/0001-ecosystem-repo.md"
-# shellcheck disable=SC2016 # expanded by the fake, not here
+  # shellcheck disable=SC2016 # expanded by the fake, not here
   printf '#!/usr/bin/env bash\n[[ ! -f "$(dirname "$0")/no-auth" ]] || { echo "!! gh is not logged in" >&2; exit 1; }\n' \
     > "$eco/scripts/host.sh"
   chmod +x "$eco/scripts/host.sh"

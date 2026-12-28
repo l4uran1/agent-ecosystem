@@ -13,6 +13,7 @@
 !/.ignore
 !/.github/
 !/.gitlab/
+!/.githooks/
 !/LICENSE
 !/README.md
 !/SETUP.md

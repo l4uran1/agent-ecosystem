@@ -125,7 +125,8 @@ make help
 ```
 
 If your team does not use `make`, `bootstrap.sh` does the same: `./bootstrap.sh apply 42`.
-Without make, `local.mk` is not read: export `AGENT` and `METHOD` in your shell instead.
+It reads `local.mk` too. Also delete the rule `make_targets_in_help` from
+`tests/conventions.test.sh`.
 
 If one repo starts the development environment of the whole system (for example, its docker
 compose file starts every service), set `ENV_REPO` to that repo in the Makefile. `make up`,

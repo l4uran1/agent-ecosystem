@@ -104,6 +104,25 @@ for pair in Edit:hook-worktree Write:hook-worktree NotebookEdit:hook-worktree Ba
     _ "$(hooks_of "${pair%:*}")" "${pair#*:}" "$ROOT"
 done
 
+# --- .githooks/pre-commit -------------------------------------------------------
+
+hooked="$TMP/hooked"
+mkdir -p "$hooked/tests"
+cp -R "$ROOT/.githooks" "$hooked/" 2> /dev/null
+printf '#!/usr/bin/env bash\n[[ ! -f broken ]] || { echo "ok   fine"; echo "FAIL a rule"; exit 1; }\n' > "$hooked/tests/conventions.test.sh"
+chmod +x "$hooked/tests/conventions.test.sh"
+new_repo "$hooked" a a
+git -C "$hooked" config core.hooksPath .githooks
+expect "pre-commit: allows a commit that follows the conventions" 0 git -C "$hooked" commit -q --allow-empty -m x
+touch "$hooked/broken"
+expect "pre-commit: blocks a commit that breaks a convention" 1 git -C "$hooked" commit -q --allow-empty -m x
+# shellcheck disable=SC2016 # expanded by the inner bash
+expect "pre-commit: shows only what fails" 0 bash -c 'out="$(git -C "$1" commit -q --allow-empty -m x 2>&1)"; [[ "$out" == *"FAIL a rule"* && "$out" != *"ok   fine"* ]]' _ "$hooked"
+rm "$hooked/broken"
+git -C "$hooked" worktree add -q "$hooked/wt" -b wt
+touch "$hooked/wt/broken"
+expect "pre-commit: in a worktree, checks that worktree" 1 git -C "$hooked/wt" commit -q --allow-empty -m x
+
 # --- .ignore --------------------------------------------------------------------
 
 if type -P rg > /dev/null; then

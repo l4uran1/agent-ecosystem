@@ -76,8 +76,10 @@ follow theirs. The rest of this file applies with any workflow.
 - Every change has an issue in the ecosystem repo. Each affected repo gets its own PR, with the
   issue title in its title and the link to the issue in its description. Only the upkeep of the
   ecosystem repo itself (`chore/` branches, `make map-review`) goes without an issue.
-- The `eco-*` skills do not start on their own: only when the person names them. Never start a
-  step of the workflow the person did not ask for.
+- The `eco-*` skills that change something do not start on their own: only when the person names
+  them. Never start a step of the workflow the person did not ask for. `eco-doctor`,
+  `eco-status` and `eco-tests` only check: use them whenever they help.
+  Enforced by: `tests/conventions.test.sh` · `skills_start_on_purpose`.
 - Never approve or merge a PR: a person does.
 
 ## TDD and verification (always)

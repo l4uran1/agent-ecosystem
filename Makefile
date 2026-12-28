@@ -96,7 +96,7 @@ map-review: ## review docs/system-map.md against the code with your agent and op
 doctor: ## check the ecosystem repo is filled in and set up
 	@./bootstrap.sh doctor
 
-tests: ## tests of bootstrap.sh, scripts/ and this Makefile, and shellcheck if installed
+tests: ## tests of bootstrap.sh, scripts/, hooks, conventions and this Makefile, and shellcheck if installed
 	@./bootstrap.sh tests
 
 ## Development environment: delegated to ENV_REPO
