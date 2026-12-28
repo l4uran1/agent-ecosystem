@@ -74,11 +74,23 @@ only sees what is written: otherwise it asks for it again as blocking.
 
 - Push the branch and open one PR per repo with the git host CLI in `AGENTS.md`
   (`gh pr create` or `glab mr create`), from its worktree. Title: the issue title, plus
-  whatever the repo's `AGENTS.md` asks for. Description: what changes; how it was verified
-  (each test of *How it's verified* and the evidence of running it); the risk of merging it
-  (whether reverting the PR undoes it or not, because of a migration or a contract, and what it
-  affects); what is left for a separate issue, if anything; and the link to the issue
-  (`scripts/host.sh issue-get <n> url`).
+  whatever the repo's `AGENTS.md` asks for. The description starts (in "What and why", if the
+  repo's template has it) with a numbered list of what the change achieves, one line per goal
+  with a title in bold, that can be understood without reading the code, and what it does not
+  achieve. Then: what changes (how it is achieved); how it was verified; the complexity for the
+  reviewer; the risk of merging it (whether reverting the PR undoes it or not, because of a
+  migration or a contract, and what it affects); what is left for a separate issue, if anything;
+  and the link to the issue (`scripts/host.sh issue-get <n> url`).
+  - **How it was verified:** each test of *How it's verified* with the command you ran and its
+    real result, and what you did not check. Never a test you did not run.
+  - **Evidence:** before and after with the same input (the same call, message or screen), cut
+    down to what matters. Say where each side comes from (the main branch and this one, with which
+    data). In a bug, the before that shows the failure matters most.
+  - **Diagrams:** if it changes how services call each other (a contract of
+    `docs/system-map.md`) or the order of the calls, a mermaid diagram of the before and another
+    of the after, with the same node names and only the affected part.
+  - **Complexity:** one line, `Complexity: low / medium / high · <why>` (e.g. "medium · a new
+    endpoint and a new table"). It measures how hard it is to review, not how good it is.
 - Never approve or merge a PR.
 - Tell the person what was done and which PRs were opened. The next step is
   `eco-review <n>` (`make review I=<n>` from a terminal), which opens a separate session.

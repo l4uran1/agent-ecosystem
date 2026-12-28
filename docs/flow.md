@@ -18,7 +18,8 @@ written with `templates/spec.md`. The steps are `explore`, `propose`, `verify`, 
 - The spec on the issue is the only source of what gets built. Do not write design documents
   in the repos or in the ecosystem repo.
 - The contracts between services and the sensitive areas that `AGENTS.md` asks about go in the
-  *Contracts and sensitive areas* section of the spec; someone else's review, on the issue.
+  *Contracts and sensitive areas* section of the spec; someone else's review, on the issue or
+  approving the PR (`AGENTS.md`).
   `make archive` checks at the end whether `docs/system-map.md` must change.
 - Temporary documents (drafts, plans, reports) go in `.work/<n>/`, which git ignores.
   `make archive` and `make reject` delete it.

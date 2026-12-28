@@ -13,7 +13,9 @@ issue for whoever reads it in a year:
 - **What was built**, in plain language.
 - **Differences from the spec**, and why. Read the issue comments and the PRs. If there are
   none, say so.
-- **Merged PRs**, with their links (`scripts/host.sh pr-list <repo> <branch>` in each repo).
+- **Merged PRs**, with their links (`scripts/host.sh pr-list <repo> <branch>` in each repo). If
+  "Repos" in the "Context" is "none", there are no PRs: say where the change was made and how it
+  was checked.
 - **Review:** the conclusion of `.work/<n>/review.md`, if it exists. Compare the commits it
   says it reviewed with the last commit of each merged PR (with the git host CLI): if the PR
   has later commits, say so in the summary and tell the person. If there was no review, say so
@@ -45,6 +47,29 @@ Compare what changed (the code already merged on the main branch of each repo) w
 
 Add to the glossary the new terms that the spec's *Context* names, with the meaning they have
 in what was merged. If nothing needs to change, say so in the summary.
+
+## The findings
+
+Sum up the findings of `.work/<n>/verify.md` and of the `review*.md` reports in
+`.work/<n>/findings.tsv`, one line per finding, separated by tabs. The same finding in several
+reports is one line:
+
+```
+<date>	<n>	<step: verify, review or review-<agent>>	<severity, as in the report>	<type>	<result>	<one sentence>
+```
+
+- **Type:** `false-premise` (the spec or the code took for granted something that is not so),
+  `open-decision`, `weak-test` (missing, weaker than the one asked for, or passes without the
+  change), `sensitive-area`, `consumer-or-doc` (a consumer or documentation forgotten), `scope`,
+  `logic` (a bug in the code), `process` (a rule of the workflow) or `other`.
+- **Result:** `fixed`, `discarded` (by the reviewer or the person), `postponed` (to
+  `pending.md`) or `ignored`. Look for it in the comments of the issue and the PRs, and in the
+  merged code.
+- **The sentence** describes the finding without real data and without copying code.
+
+The script adds it to `.work/retro/findings.tsv`, on the machine of whoever archives, before
+deleting `.work/<n>/`. It shows what fails in the workflow, to adjust the prompts. If there are no
+reports, do not write it.
 
 ## What the agent struggled with
 

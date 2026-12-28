@@ -51,6 +51,11 @@ Build the accepted changes with a test that fails first. Then commit and `git pu
 forcing. If a change touches what a test run by hand proved, run it again and write it down in
 `.work/<n>/evidence.md` with the new commit, as in `eco-apply`.
 
+If a change leaves the description of the PR out of date (what changes, how it was verified, the
+evidence, the complexity or the risk), update it (`gh pr edit <n> --body-file <file>` or
+`glab mr update <n> --description "$(cat <file>)"`) so that it describes the whole PR as it is
+now, without a list of changes since the review.
+
 ## The replies
 
 Write in `.work/<n>/replies.md` one reply per thread: what was done and in which commit, or why
