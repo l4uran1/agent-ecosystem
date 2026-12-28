@@ -62,7 +62,8 @@ decisions. Read it when a change affects user-visible behaviour.
 
 The sensitive areas are listed in `docs/product/sensitive-areas.md`, and only there. A
 change that touches one, however small it looks, needs someone else on the team to review
-its spec on the issue before it is built, whatever the workflow.
+its spec on the issue before it is built, whatever the workflow. If that person approves the PR
+afterwards, the approval counts as that review: it does not have to be written on the issue.
 
 ## Workflow
 
@@ -84,10 +85,14 @@ follow theirs. The rest of this file applies with any workflow.
 - Before implementing any behaviour, write a failing test and check that it fails for the
   right reason. Then the minimal implementation that makes it pass. Then refactor.
 - Do not write production code without a test that justifies it.
+- The test checks what *How it's verified* in the spec names (e.g. the payload that is sent), not
+  an intermediate object that builds it.
 - Do not mark a task as done without running the tests, lint and build of the affected
   repo. If something fails, fix it or say so; never hide it or disable a test.
 - Verifying also means running the change: start whatever it needs and check that it does
   what the spec says (`docs/verify/<repo>.md`, if it exists). Passing tests is not enough.
+- If you remove the reference that backed a comment, check what it says against the code, and
+  correct it if it is not so.
 - If something still fails after three attempts to fix it, stop and tell the person what you
   tried. Do not keep trying blindly.
 - A flaky test (one that sometimes passes and sometimes does not) is investigated like a bug.
@@ -118,6 +123,12 @@ follow theirs. The rest of this file applies with any workflow.
 - Do not modify their branch and do not post comments on their PR: report your findings
   to the person who asked for the review.
 - Never approve or merge a PR.
+
+## Real data
+
+- Never write the name or the content of real files or data (of customers, people or QA) in the
+  code, the tests, PRs, commits, issues or `.work/`. Describe them without identifying them ("a
+  2-page tax form"): git hosts keep the history of what is edited or deleted.
 
 ## Git
 

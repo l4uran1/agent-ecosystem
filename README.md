@@ -78,10 +78,10 @@ mechanical part with a script and starts **your** agent with the instructions of
 | `make explore [IDEA="..."]` | — | Explores the idea with you, without code or issues. Optional |
 | `make propose IDEA="..." [TYPE=bug]` | Creates a draft folder in `.work/` | Writes the spec with you, checks `docs/`, and creates the issue once you approve it |
 | `make verify I=<n>` | Reads the spec | In a new session: checks the spec is consistent, complete and verifiable, and proposes changes. Optional |
-| `make apply I=<n>` | Reads *Affected repos* and creates `feature/<n>-<slug>` (or `fix/`) in worktrees | Implements with TDD in the worktrees and opens one PR per repo |
+| `make apply I=<n>` | Reads *Affected repos* and creates `feature/<n>-<slug>` (or `fix/`) in worktrees. Assigns the issue to you if nobody has it | Implements with TDD in the worktrees and opens one PR per repo |
 | `make review I=<n>` | Gathers the worktrees and the PRs | In a new session, without the implementation's context: reviews the code and checks every acceptance criterion. Report in `.work/<n>/review.md`. Does not start with failed checks or conflicts. Run again after the fixes, it only reviews what changed; `make status` says which reviews no longer hold |
 | `make respond I=<n>` | Lists the open PRs of the issue | Deals with failing checks, conflicts and reviewers' comments: sorts the comments with you, fixes what you accept and drafts the replies, which it posts only with your approval |
-| `make archive I=<n>` | Checks every PR is merged; then posts the summary, closes the issue and removes worktrees, branches and `.work/<n>/` | Writes the final summary. Checks `docs/` and, if something is out of date, opens a PR in the ecosystem repo |
+| `make archive I=<n>` | Checks every PR is merged; then posts the summary, closes the issue and removes worktrees, branches and `.work/<n>/`. Warns if a sensitive area was merged without an approval | Writes the final summary and the findings of the reviews, kept in `.work/retro/findings.tsv`. Checks `docs/` and, if something is out of date, opens a PR in the ecosystem repo |
 | `make reject I=<n> REASON="..."` | Closes the open PRs and the issue with the reason, and cleans up. Does nothing if a PR is already merged | — |
 
 Between `review` and `archive`, a person reviews and merges the code PRs. The rules for the
@@ -106,14 +106,18 @@ name them.
   `make apply`.
 - **Sensitive areas and contracts between services.** If the spec touches a sensitive area
   (`docs/product/sensitive-areas.md`) or a contract (`docs/system-map.md`), ask someone else
-  on the team to review the issue before `make apply`.
+  on the team to review the issue before `make apply`. In a sensitive area, their approval of
+  the PR also counts as that review.
+- **A change that touches no repo** (e.g. settings in a console): write `- None: <where>` in
+  *Affected repos*. There is no `make apply`, and `make archive` closes it without PRs.
 - **The spec changes during the implementation.** The agent stops and asks you first. Then
   it updates the issue body and explains the change in a comment, so the issue always says
   what is being built.
 - **Picking a change up again**, yours or someone else's: run `make apply I=<n>` again. The
   worktrees already there are reused, and a branch someone else pushed is the starting point.
 - **Dropping a change:** `make reject I=<n> REASON="..."` closes its open PRs and the issue
-  with the reason, and removes worktrees, branches and `.work/<n>/`. If a PR is already
+  with the reason, and removes worktrees, branches and `.work/<n>/`, also in the ecosystem repo
+  if it has the branch of the issue. If a PR is already
   merged, it stops: revert that PR first, following the spec's *Rollback*.
 - **Without the agent:** `make branch I=<n>` only creates the worktrees of the issue.
 
@@ -247,14 +251,14 @@ which you can also run directly.
 
 | `make` | `bootstrap.sh` | What it does |
 | --- | --- | --- |
-| `make sync` | `./bootstrap.sh` | Clones missing repos and brings every repo's main branch up to date, whatever branch you are on |
-| `make sync-all` | `./bootstrap.sh --all` | Same, including optional repos |
+| `make sync` | `./bootstrap.sh` | Clones missing core repos and brings the main branch of every repo you have, optional ones included, up to date, whatever branch you are on |
+| `make sync-all` | `./bootstrap.sh --all` | Same, cloning the optional repos too |
 | `make status` | `./bootstrap.sh status` | Branch and state of every repo and of its worktrees |
 | `make prune` | `./bootstrap.sh prune` | Removes the worktrees already merged and clean, with their local branch (`make status` lists them) |
 | `make branch I=<n>` | `./bootstrap.sh branch <n>` | Creates the branch of issue `<n>` in worktrees of the repos of its *Affected repos*, without starting the agent |
 | `make branch NAME=<branch> REPOS="<repo> ..."` | `./bootstrap.sh branch <branch> <repo>...` | Creates the branch in a worktree `<repo>/.worktrees/<branch>` of each repo, without touching its main checkout: from the remote branch if someone already pushed it, otherwise from the main branch. If the worktree already exists, says where. A `<repo>` that is a symbolic link is replaced by the worktree at that same path |
 | `make map-review` | `./bootstrap.sh map-review` | Your agent reviews `docs/system-map.md` against the code of every repo and opens a PR of the ecosystem repo (no issue). `make doctor` warns after 90 days |
-| `make doctor` | `./bootstrap.sh doctor` | Checks the ecosystem repo is filled in and set up: placeholders, TODOs, system map age, files left out, the git host CLI, `origin/HEAD`, and that it is on its main branch, up to date |
+| `make doctor` | `./bootstrap.sh doctor` | Checks the ecosystem repo is filled in and set up: placeholders, TODOs, system map age, files left out, core repos without `AGENTS.md`, the git host CLI, `origin/HEAD`, and that it is on its main branch, up to date |
 | `make tests` | `./bootstrap.sh tests` | Runs the tests of `bootstrap.sh`, `scripts/` and the Makefile, and shellcheck if installed |
 | `make <repo>/<target>` | — | Runs `make <target>` in that repo from the root, e.g. `make api/test` |
 

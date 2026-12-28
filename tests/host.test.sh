@@ -140,6 +140,20 @@ FAKE_EXIT=1 FAKE_ERR="no checks reported on the 'x' branch" expect "gh: pr-check
 FAKE_EXIT=1 FAKE_ERR="HTTP 401" expect "gh: pr-checks fails, with its reason, when gh does" "HTTP 401
 1" bash -c "'$HOST' pr-checks api 9; echo \$?"
 
+reset
+printf '%s' '{"latestReviews":[{"state":"APPROVED"},{"state":"COMMENTED"},{"state":"APPROVED"}]}' > "$FAKE_DIR/pr-view.out"
+expect "gh: pr-approvals counts the approvals" "2" "$HOST" pr-approvals api 9
+called "gh: pr-approvals reads the last review of each person" "^gh api pr view 9 --json latestReviews$"
+
+reset
+echo '{"assignees":[]}' > "$FAKE_DIR/issue-view.out"; echo '{"login":"ana"}' > "$FAKE_DIR/api-user.out"
+"$HOST" issue-assign-me 42
+called "gh: issue-assign-me assigns an issue nobody has" \
+  "^gh eco api --method POST repos/\{owner\}/\{repo\}/issues/42/assignees -f assignees\[\]=ana$"
+echo '{"assignees":[{"login":"bob"}]}' > "$FAKE_DIR/issue-view.out"; rm "$FAKE_LOG"
+"$HOST" issue-assign-me 42
+expect "gh: issue-assign-me leaves an issue someone has" "0" grep -c "POST" "$FAKE_LOG"
+
 # --- GitLab (glab) ----------------------------------------------------------
 
 export GIT_HOST=glab
@@ -204,6 +218,19 @@ called "glab: pr-checks reads the MR in the repo folder" "^glab api mr view 3 -F
 reset
 printf '{"head_pipeline":null}' > "$FAKE_DIR/mr-view.out"
 expect "glab: pr-checks without a pipeline" "none" "$HOST" pr-checks api 3
+
+reset
+echo '{"approved_by":[{"user":{"username":"ana"}}]}' > "$FAKE_DIR/api-projects.out"
+expect "glab: pr-approvals counts the approvals" "1" "$HOST" pr-approvals api 3
+called "glab: pr-approvals reads them through the API" "^glab api api projects/:id/merge_requests/3/approvals$"
+
+reset
+echo '{"assignees":[]}' > "$FAKE_DIR/issue-view.out"; echo '{"username":"ana"}' > "$FAKE_DIR/api-user.out"
+"$HOST" issue-assign-me 12
+called "glab: issue-assign-me assigns an issue nobody has" "^glab eco issue update 12 --assignee ana$"
+echo '{"assignees":[{"username":"bob"}]}' > "$FAKE_DIR/issue-view.out"; rm "$FAKE_LOG"
+"$HOST" issue-assign-me 12
+expect "glab: issue-assign-me leaves an issue someone has" "0" grep -c "issue update" "$FAKE_LOG"
 
 # --- Host detection -----------------------------------------------------------
 

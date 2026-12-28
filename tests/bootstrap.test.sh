@@ -230,6 +230,8 @@ case "$1" in
     [[ -d "$F/issues/$2" ]] || { echo "!! no issue $2" >&2; exit 1; }
     cat "$F/issues/$2/$3" 2> /dev/null || true ;;
   pr-list) cat "$F/prs/$2/${3//\//_}" 2> /dev/null || true ;;
+  pr-approvals) cat "$F/approvals" 2> /dev/null || echo 1 ;;
+  issue-assign-me) [[ ! -f "$F/no-assign" ]] ;;
   pr-checks) cat "$F/checks/$2" 2> /dev/null || echo passed ;;
   pr-close) echo "  comment: $(cat "$4")" >> "$F/host-calls" ;;
   issue-comment) echo "  comment: $(cat "$3")" >> "$F/host-calls" ;;
@@ -380,6 +382,12 @@ check "apply: creates the worktrees of the issue" 0 \
   test -d "$eco/web/.worktrees/feature/42-export-orders"
 logged "apply: starts the agent with the issue, its branch and its worktrees" "$eco" agent-calls \
   "^AGENT= apply 42 Branch: feature/42-export-orders Worktrees: api/\.worktrees/feature/42-export-orders web/\.worktrees/feature/42-export-orders$"
+logged "apply: assigns the issue to whoever starts it" "$eco" host-calls "^issue-assign-me 42$"
+touch "$eco/.fake/no-assign"
+rm "$eco/.fake/agent-calls"
+check_output "apply: goes on, and says so, when the issue cannot be assigned" 0 "by hand" \
+  bash -c "cd '$eco' && ./bootstrap.sh apply 42"
+logged "apply: starts the agent even if the issue cannot be assigned" "$eco" agent-calls "apply 42"
 check "apply: creates .work/<n>/ for the temporary documents" 0 test -d "$eco/.work/42"
 
 eco="$(setup_flow flow-apply-no-repos)"
@@ -541,6 +549,45 @@ not_logged "archive: does not start the agent for an issue already closed" "$eco
 not_logged "archive: does not comment on or close an issue already closed" "$eco" host-calls "issue-(comment|close)"
 check "archive: removes the worktree of an issue already closed" 1 test -d "$eco/api/.worktrees/feature/42-export-orders"
 
+# sensitive <eco> <text>: ends the spec of issue 42 with that text about sensitive areas.
+sensitive() { printf '\n## Contracts and sensitive areas\nNo contracts.\n%s\n' "$2" >> "$1/.fake/issues/42/body"; }
+
+for case in "0:Sensitive area: Payments:warns:0" "2:Sensitive area: Payments:is silent, approved:1" \
+  "0:Sensitive area: none:is silent, no area:1" "0:Nothing about it:is silent, not stated:1"; do
+  approvals="${case%%:*}"; want="${case##*:}"; text="${case#*:}"; text="${text%:*}"; name="${text##*:}"; text="${text%:*}"
+  eco="$(setup_built "archive-sensitive-$approvals-${name//[ ,]/-}")"
+  prs "$eco" api feature/42-export-orders "merged 7 https://host/pull/7"
+  echo "$approvals" > "$eco/.fake/approvals"
+  sensitive "$eco" "$text"
+  touch "$eco/.fake/write-summary"
+  check "archive: \"$text\" merged with $approvals approvals: $name" "$want" \
+    bash -c "cd '$eco' && ./bootstrap.sh archive 42 2>&1 | grep 'https://host/pull/7 was merged without'"
+  check "archive: \"$text\" merged with $approvals approvals: the issue is closed anyway" 1 test -d "$eco/.work/42"
+done
+
+eco="$(setup_built archive-findings)"
+prs "$eco" api feature/42-export-orders "merged 7 https://host/pull/7"
+touch "$eco/.fake/write-summary"
+mkdir -p "$eco/.work/retro"
+echo "old finding" > "$eco/.work/retro/findings.tsv"
+echo "new finding" > "$eco/.work/42/findings.tsv"
+(cd "$eco" && ./bootstrap.sh archive 42 > /dev/null 2>&1)
+check_output "archive: the findings outlive the issue, after those of others" 0 "^old finding new finding$" \
+  bash -c "paste -sd ' ' '$eco/.work/retro/findings.tsv'"
+
+eco="$(setup_flow archive-no-repos)"
+issue "$eco" 42 "Turn on SSO" "None: in the console of the identity provider"
+touch "$eco/.fake/write-summary"
+check_output "apply: a spec that affects no repo has nothing to build" 1 "affects no repo" \
+  bash -c "cd '$eco' && ./bootstrap.sh apply 42"
+check_output "archive: closes an issue whose spec affects no repo" 0 "#42 closed" \
+  bash -c "cd '$eco' && ./bootstrap.sh archive 42"
+logged "archive: tells the agent that the issue affects no repo" "$eco" agent-calls "^AGENT= archive 42 Branch: none Repos: none Summary: "
+eco="$(setup_flow archive-half-spec)"
+issue "$eco" 42 "Half-written"
+check_output "archive: exits 1 when the spec lists no repo and does not say None" 1 "lists no repo" \
+  bash -c "cd '$eco' && ./bootstrap.sh archive 42"
+
 eco="$(setup_built archive-current)"
 prs "$eco" api feature/42-export-orders "merged 7 https://host/pull/7"
 check "archive in an agent's session: first prints the instructions and stops" 0 \
@@ -623,6 +670,45 @@ check "reject: an issue whose spec lists no repo is still rejected" 0 \
   bash -c "cd '$eco' && ./bootstrap.sh reject 44 'Duplicate'"
 logged "reject: closes an issue whose spec lists no repo" "$eco" host-calls "^issue-close 44 not-planned$"
 
+# A change that also has a branch in the ecosystem repo (docs/, templates/...), pushed.
+setup_built_in_eco() {
+  local eco; eco="$(setup_built "$1")"
+  git init -q -b main "$eco"
+  printf '/*\n!/a\n' > "$eco/.gitignore"
+  git -C "$eco" add -f .gitignore && git -C "$eco" commit -q -m init
+  git init -q --bare "$eco/../remote-eco.git"
+  git -C "$eco" remote add origin "$eco/../remote-eco.git"
+  git -C "$eco" push -q origin main 2> /dev/null
+  git -C "$eco" branch feature/42-export-orders
+  git -C "$eco" push -q origin feature/42-export-orders 2> /dev/null
+  echo "$eco"
+}
+eco="$(setup_built_in_eco reject-eco)"
+git -C "$eco" worktree add -q "$eco/.worktrees/feature/42-export-orders" feature/42-export-orders
+prs "$eco" . feature/42-export-orders "open 9 https://host/eco/pull/9"
+(cd "$eco" && ./bootstrap.sh reject 42 "Not needed" > /dev/null 2>&1)
+logged "reject: closes the PR of the ecosystem repo too" "$eco" host-calls "^pr-close \. 9 "
+check "reject: removes the worktree of the ecosystem repo" 1 test -d "$eco/.worktrees/feature/42-export-orders"
+check "reject: deletes the branch of the ecosystem repo" 1 has_branch "$eco" feature/42-export-orders
+check "reject: deletes the remote branch of the ecosystem repo" 1 has_branch "$eco/../remote-eco.git" feature/42-export-orders
+
+eco="$(setup_built_in_eco reject-eco-remote-only)"
+git -C "$eco" branch -q -D feature/42-export-orders
+(cd "$eco" && ./bootstrap.sh reject 42 "Not needed" > /dev/null 2>&1)
+check "reject: deletes a branch of the ecosystem repo that is only on the remote" 1 has_branch "$eco/../remote-eco.git" feature/42-export-orders
+
+eco="$(setup_built_in_eco reject-eco-checked-out)"
+git -C "$eco" switch -q feature/42-export-orders
+check_output "reject: keeps a branch checked out in a main checkout, and says so" 0 "main checkout" \
+  bash -c "cd '$eco' && ./bootstrap.sh reject 42 'Not needed'"
+check "reject: the branch checked out in a main checkout is still there" 0 has_branch "$eco" feature/42-export-orders
+
+eco="$(setup_built reject-checked-out)"
+git -C "$eco/api" worktree remove "$eco/api/.worktrees/feature/42-export-orders"
+git -C "$eco/api" switch -q feature/42-export-orders
+check_absent "reject: does not suggest deleting the main checkout of a repo that has the branch" "rm -rf" \
+  bash -c "cd '$eco' && ./bootstrap.sh reject 42 'Not needed'"
+
 # --- sync -----------------------------------------------------------------
 
 eco="$(setup sync-background)"
@@ -632,6 +718,16 @@ check "sync: exits 0 and updates main without leaving the feature branch" 0 \
   bash -c "cd '$eco' && ./bootstrap.sh > /dev/null \
     && [[ \$(git -C api branch --show-current) == feature/x ]] \
     && [[ \$(git -C api rev-parse main) == \$(git -C ../remote-api rev-parse main) ]]"
+
+eco="$(setup sync-optional)"
+sed -i.bak 's/core$/optional/' "$eco/repos.txt"
+rm -rf "$eco/api"
+git -C "$eco/../remote-web" commit -q --allow-empty -m c2
+check "sync: updates an optional repo that is already cloned" 0 \
+  bash -c "cd '$eco' && ./bootstrap.sh > /dev/null && [[ \$(git -C web rev-parse HEAD) == \$(git -C ../remote-web rev-parse main) ]]"
+check "sync: does not clone an optional repo" 1 test -e "$eco/api"
+(cd "$eco" && ./bootstrap.sh --all > /dev/null 2>&1)
+check "sync --all: clones the optional repos" 0 test -e "$eco/api/.git"
 
 eco="$(setup sync-dirty-main)"
 echo wip > "$eco/web/wip"
@@ -683,6 +779,7 @@ setup_filled() {
   git init -q -b main "$eco"
   copy_bootstrap "$eco" && cp "$(dirname "$SCRIPT")/.gitignore" "$eco/"
   echo "api git@example.com:acme/api.git core" > "$eco/repos.txt"
+  echo "# api" > "$eco/api/AGENTS.md"
   printf '# Acme ecosystem\n\nMain branch: main. Branches: feature/<n>-<slug>.\n' > "$eco/AGENTS.md"
   printf 'schema: spec-driven\ncontext: |\n  Product: invoicing for small shops.\n' > "$eco/openspec/config.yaml"
   printf '# System map\n\nLast reviewed: %s\n\n| api | user:<id>:events |\n' "$(date +%Y-%m-%d)" > "$eco/docs/system-map.md"
@@ -741,6 +838,14 @@ check_output "doctor: warns about template comments left in place" 0 "system-map
 eco="$(setup_filled doctor-stale-map)"
 sed -i.bak 's/^Last reviewed: .*/Last reviewed: 2020-01-01/' "$eco/docs/system-map.md" && rm "$eco/docs/system-map.md.bak"
 check_output "doctor: warns when the system map has not been reviewed for a long time" 0 "system-map.md.*2020-01-01.*make map-review" \
+  bash -c "cd '$eco' && ./bootstrap.sh doctor"
+
+eco="$(setup_filled doctor-no-agents-md)"
+rm "$eco/api/AGENTS.md"
+mkdir -p "$eco/tool/.git"
+printf 'tool git@example.com:acme/tool.git optional\nweb git@example.com:acme/web.git core\n' >> "$eco/repos.txt"
+check_output "doctor: warns about a core repo without AGENTS.md" 0 "api: no AGENTS.md" bash -c "cd '$eco' && ./bootstrap.sh doctor"
+check_absent "doctor: does not ask for AGENTS.md in optional repos or repos not cloned" "(tool|web): no AGENTS.md" \
   bash -c "cd '$eco' && ./bootstrap.sh doctor"
 
 eco="$(setup_filled doctor-ignored)"
