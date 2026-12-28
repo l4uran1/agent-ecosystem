@@ -228,6 +228,7 @@ case "$1" in
     [[ -d "$F/issues/$2" ]] || { echo "!! no issue $2" >&2; exit 1; }
     cat "$F/issues/$2/$3" 2> /dev/null || true ;;
   pr-list) cat "$F/prs/$2/${3//\//_}" 2> /dev/null || true ;;
+  pr-checks) cat "$F/checks/$2" 2> /dev/null || echo passed ;;
   pr-close) echo "  comment: $(cat "$4")" >> "$F/host-calls" ;;
   issue-comment) echo "  comment: $(cat "$3")" >> "$F/host-calls" ;;
   check-auth) [[ ! -f "$F/no-auth" ]] || { echo "!! gh is not logged in" >&2; exit 1; } ;;
@@ -237,6 +238,7 @@ EOF
 #!/usr/bin/env bash
 F="$(cd "$(dirname "$0")/.." && pwd)/.fake"
 echo "AGENT=${AGENT:-} $*" >> "$F/agent-calls"
+[[ ! -f "$F/during" ]] || bash "$F/during"
 for a in "$@"; do
   case "$a" in
     "Summary: "*) [[ ! -f "$F/write-summary" ]] || echo "h2. Built" > "${a#Summary: }" ;;
@@ -263,6 +265,12 @@ issue() {
 
 # prs <eco> <repo> <branch> <lines>: the PRs the host lists for that branch.
 prs() { mkdir -p "$1/.fake/prs/$2"; printf '%s\n' "$4" > "$1/.fake/prs/$2/${3//\//_}"; }
+
+# checks <eco> <repo> <state>: what the host says of the checks of the PRs of that repo.
+checks() { mkdir -p "$1/.fake/checks"; echo "$3" > "$1/.fake/checks/$2"; }
+
+# commit_file <checkout> <file> <content>
+commit_file() { echo "$3" > "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -q -m "$2: $3"; }
 
 # logged <description> <eco> <host-calls|agent-calls> <regex>
 logged() {
@@ -402,6 +410,81 @@ issue "$eco" 42 "Export orders" api
 check_output "review: says so when AGENT_REVIEWER leaves no report" 0 "codex left no report" \
   bash -c "cd '$eco' && AGENT=claude AGENT_REVIEWER=codex ./bootstrap.sh review 42"
 not_logged "review: without a first report, AGENT reviews alone" "$eco" agent-calls "First review"
+
+eco="$(setup_flow flow-review-failed-checks)"
+issue "$eco" 42 "Export orders" api
+prs "$eco" api feature/42-export-orders $'closed 6 https://host/pull/6\nopen 7 https://host/pull/7'
+checks "$eco" api failed
+check_output "review: exits 1 and names the PR when its checks fail" 1 "api: https://host/pull/7" \
+  bash -c "cd '$eco' && ./bootstrap.sh review 42"
+not_logged "review: does not start the agent when the checks fail" "$eco" agent-calls "review"
+not_logged "review: only looks at the checks of open PRs" "$eco" host-calls "^pr-checks api 6"
+
+eco="$(setup_flow flow-review-pending-checks)"
+issue "$eco" 42 "Export orders" api
+prs "$eco" api feature/42-export-orders "open 7 https://host/pull/7"
+checks "$eco" api pending
+check_output "review: warns when the checks have not finished" 0 "checks of api .*pending" \
+  bash -c "cd '$eco' && ./bootstrap.sh review 42"
+logged "review: tells the agent the checks have not finished" "$eco" agent-calls "Checks of api: pending \(https://host/pull/7\)"
+checks "$eco" api none
+(cd "$eco" && rm .fake/agent-calls && ./bootstrap.sh review 42 > /dev/null 2>&1)
+logged "review: a repo without checks is reviewed" "$eco" agent-calls "^AGENT= review 42"
+not_logged "review: a repo without checks has nothing pending" "$eco" agent-calls "Checks of api"
+
+# A branch of issue 42 in api that changes f, with its worktree in $wt.
+setup_reviewable() {
+  local eco; eco="$(setup_flow "$1")"
+  issue "$eco" 42 "Export orders" api
+  (cd "$eco" && ./bootstrap.sh apply 42 > /dev/null 2>&1; rm .fake/agent-calls)
+  commit_file "$eco/api/.worktrees/feature/42-export-orders" f branch
+  touch "$eco/.fake/write-report"
+  echo "$eco"
+}
+
+eco="$(setup_reviewable flow-review-conflicts)"
+commit_file "$eco/../remote-api" f main
+check_output "review: exits 1 and names the worktree when it conflicts with the remote main branch" 1 \
+  "api/\.worktrees/feature/42-export-orders" bash -c "cd '$eco' && ./bootstrap.sh review 42"
+not_logged "review: does not start the agent when there are conflicts" "$eco" agent-calls "review"
+
+eco="$(setup_reviewable flow-review-late-conflicts)"
+printf 'cd "%s" && echo main > f && git add f && git commit -q -m f\n' "$eco/../remote-api" > "$eco/.fake/during"
+check_output "review: warns when main moves on and conflicts during the review" 0 "during the review" \
+  bash -c "cd '$eco' && ./bootstrap.sh review 42"
+
+eco="$(setup_reviewable flow-review-again)"
+wt="api/.worktrees/feature/42-export-orders"
+first="$(git -C "$eco/$wt" rev-parse HEAD)"
+(cd "$eco" && ./bootstrap.sh review 42 > /dev/null 2>&1)
+not_logged "review: the first one has no previous review" "$eco" agent-calls "Previous review"
+check_output "status: a review of the current commits is not stale" 1 "" \
+  bash -c "cd '$eco' && ./bootstrap.sh status | grep 'no longer hold'"
+echo "Round one" > "$eco/.work/42/review.md"
+commit_file "$eco/$wt" g fix
+check_output "status: names the worktrees with commits after their review" 0 "#42: $wt" \
+  bash -c "cd '$eco' && ./bootstrap.sh status"
+(cd "$eco" && rm .fake/agent-calls && ./bootstrap.sh review 42 > /dev/null 2>&1)
+logged "review: the second one gets the previous report and its commits" "$eco" agent-calls \
+  "Previous review: \.work/42/review-round-1\.md Commits of the previous review: $wt $first Report: \.work/42/review\.md$"
+check_output "review: keeps the report of the previous round" 0 "^Round one$" cat "$eco/.work/42/review-round-1.md"
+
+rm "$eco/.fake/write-report"
+echo "Round two" > "$eco/.work/42/review.md"
+second="$(git -C "$eco/$wt" rev-parse HEAD)"
+commit_file "$eco/$wt" h fix
+check_output "review: says so when the agent leaves no report" 0 "left no report" \
+  bash -c "cd '$eco' && ./bootstrap.sh review 42"
+check_output "review: without a new report, the previous one stays" 0 "^Round two$" cat "$eco/.work/42/review.md"
+check_output "review: without a new report, the reviewed commits stay" 0 "$second" cat "$eco/.work/42/review-commits"
+
+touch "$eco/.fake/write-report"
+git -C "$eco/$wt" reset -q --hard "$first"
+git -C "$eco/$wt" commit -q --amend -m rewritten
+(cd "$eco" && rm .fake/agent-calls && ./bootstrap.sh review 42 > /dev/null 2>&1)
+logged "review: runs after the branch was rewritten" "$eco" agent-calls "^AGENT= review 42"
+not_logged "review: a rewritten branch is reviewed whole" "$eco" agent-calls "Previous review"
+check "review: a rewritten branch keeps the previous report too" 0 test -f "$eco/.work/42/review-round-2.md"
 
 # archive
 

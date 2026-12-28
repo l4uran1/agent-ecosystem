@@ -16,6 +16,7 @@
 #   issue-close <n> <completed|not-planned>
 #   pr-list <repo> <branch>        PRs of <branch> in the service repo <repo>, in any state, one
 #                                  per line: "<open|merged|closed> <number> <url>"
+#   pr-checks <repo> <number>      state of the checks of a PR: passed, failed, pending or none
 #   pr-close <repo> <number> <comment-file>
 #                                  comment on a PR of <repo> and close it
 #   check-auth                     check the CLI is installed and logged in
@@ -152,6 +153,31 @@ pr_list() {
   fi
 }
 
+pr_checks() {
+  local repo="$1" n="$2" out err
+  cd "$ROOT/$repo"
+  if [[ "$host" == gh ]]; then
+    # Its exit code is also non-zero with checks failed or pending, so the output decides: one
+    # line per check, with its state in the second column.
+    err="$(mktemp)"
+    out="$(gh pr checks "$n" 2> "$err" | cut -f 2)" || true
+    if [[ -z "$out" ]] && ! grep -q '^no checks reported' "$err"; then
+      cat "$err" >&2; rm -f "$err"; return 1
+    fi
+    rm -f "$err"
+    if [[ -z "$out" ]]; then echo none
+    elif grep -qxE 'fail|cancel' <<< "$out"; then echo failed
+    elif grep -qvxE 'pass|skipping' <<< "$out"; then echo pending
+    else echo passed
+    fi
+  else
+    glab mr view "$n" -F json | jq -r '.head_pipeline.status // "none"
+      | if IN("success", "skipped", "manual") then "passed"
+        elif IN("failed", "canceled") then "failed"
+        elif . == "none" then . else "pending" end'
+  fi
+}
+
 pr_close() {
   local repo="$1" n="$2" comment
   comment="$(cat "$3")"
@@ -180,6 +206,7 @@ case "$cmd" in
   issue-comment) [[ $# -eq 2 ]] || usage; issue_comment "$@" ;;
   issue-close) [[ $# -eq 2 ]] || usage; issue_close "$@" ;;
   pr-list) [[ $# -eq 2 ]] || usage; pr_list "$@" ;;
+  pr-checks) [[ $# -eq 2 ]] || usage; pr_checks "$@" ;;
   pr-close) [[ $# -eq 3 ]] || usage; pr_close "$@" ;;
   check-auth) check_auth ;;
   *) usage ;;
