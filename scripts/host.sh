@@ -14,14 +14,16 @@
 #   issue-set-body <n> <file>      replace the body of issue <n> (the spec)
 #   issue-comment <n> <file>       comment on issue <n>
 #   issue-close <n> <completed|not-planned>
+#   issue-assign-me <n>            assign issue <n> to you, unless someone already has it
 #   pr-list <repo> <branch>        PRs of <branch> in the service repo <repo>, in any state, one
 #                                  per line: "<open|merged|closed> <number> <url>"
 #   pr-checks <repo> <number>      state of the checks of a PR: passed, failed, pending or none
+#   pr-approvals <repo> <number>   how many people approve a PR
 #   pr-close <repo> <number> <comment-file>
 #                                  comment on a PR of <repo> and close it
 #   check-auth                     check the CLI is installed and logged in
 #
-# Issues live in the ecosystem repo; PRs in each service repo. GIT_HOST (environment or
+# Issues live in the ecosystem repo; PRs in each service repo (<repo> . is the ecosystem repo). GIT_HOST (environment or
 # local.mk) picks the CLI (gh or glab); by default, glab if the ecosystem repo's origin URL contains "gitlab", gh otherwise.
 
 set -euo pipefail
@@ -141,6 +143,21 @@ issue_close() {
   fi
 }
 
+issue_assign_me() {
+  local n="$1" me
+  cd "$ROOT"
+  if [[ "$host" == gh ]]; then
+    [[ "$(gh issue view "$n" --json assignees | jq '.assignees | length')" == 0 ]] || return 0
+    me="$(gh api user | jq -r .login)"
+    # REST, like issue_set_body.
+    gh api --method POST "repos/{owner}/{repo}/issues/$n/assignees" -f "assignees[]=$me" > /dev/null
+  else
+    [[ "$(glab issue view "$n" -F json | jq '.assignees | length')" == 0 ]] || return 0
+    me="$(glab api user | jq -r .username)"
+    glab issue update "$n" --assignee "$me" > /dev/null
+  fi
+}
+
 pr_list() {
   local repo="$1" branch="$2"
   cd "$ROOT/$repo"
@@ -178,6 +195,15 @@ pr_checks() {
   fi
 }
 
+pr_approvals() {
+  cd "$ROOT/$1"
+  if [[ "$host" == gh ]]; then
+    gh pr view "$2" --json latestReviews | jq '[.latestReviews[] | select(.state == "APPROVED")] | length'
+  else
+    glab api "projects/:id/merge_requests/$2/approvals" | jq '.approved_by | length'
+  fi
+}
+
 pr_close() {
   local repo="$1" n="$2" comment
   comment="$(cat "$3")"
@@ -205,8 +231,10 @@ case "$cmd" in
   issue-set-body) [[ $# -eq 2 ]] || usage; issue_set_body "$@" ;;
   issue-comment) [[ $# -eq 2 ]] || usage; issue_comment "$@" ;;
   issue-close) [[ $# -eq 2 ]] || usage; issue_close "$@" ;;
+  issue-assign-me) [[ $# -eq 1 ]] || usage; issue_assign_me "$@" ;;
   pr-list) [[ $# -eq 2 ]] || usage; pr_list "$@" ;;
   pr-checks) [[ $# -eq 2 ]] || usage; pr_checks "$@" ;;
+  pr-approvals) [[ $# -eq 2 ]] || usage; pr_approvals "$@" ;;
   pr-close) [[ $# -eq 3 ]] || usage; pr_close "$@" ;;
   check-auth) check_auth ;;
   *) usage ;;

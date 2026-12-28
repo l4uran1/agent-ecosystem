@@ -159,6 +159,7 @@ features and bugs, ideally with different agents and methods. Agree beforehand:
 - **Who owns the ecosystem repo** and can merge changes to it, including the docs PRs that
   `make archive` opens.
 - **What you will measure:** review round-trips, rework after merge, and how often
-  `make review` finds something a person would have missed.
+  `make review` finds something a person would have missed (`.work/retro/findings.tsv` of each
+  person keeps what the reviews found).
 
 Then cut what nobody used, and only then roll it out.

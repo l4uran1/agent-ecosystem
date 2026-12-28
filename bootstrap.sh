@@ -2,8 +2,8 @@
 # Sets up the ecosystem repo: clones missing repos and keeps every repo's main branch up to date.
 #
 # Usage:
-#   ./bootstrap.sh            clone/update the "core" repos
-#   ./bootstrap.sh --all      also include the "optional" repos
+#   ./bootstrap.sh            clone the missing "core" repos and update every repo you have
+#   ./bootstrap.sh --all      also clone the "optional" repos
 #   ./bootstrap.sh status     show the branch and state of each repo and of its worktrees
 #   ./bootstrap.sh prune      remove the worktrees already merged and clean, with their local branch
 #   ./bootstrap.sh branch X   create branch X (the local one, the remote one someone else pushed,
@@ -75,9 +75,10 @@ read_repos() {
   grep -vE '^\s*(#|$)' "$LIST" | awk -v def="$DEFAULT_BRANCH" '{print $1, $2, $3, ($4 == "" ? def : $4)}'
 }
 
-want_group() {
-  local group="$1" include_optional="$2"
-  [[ "$group" == "core" || "$include_optional" == "yes" ]]
+# Whether sync deals with a repo: the core ones, those already cloned and, with --all, the rest.
+want_repo() {
+  local dir="$1" group="$2" include_optional="$3"
+  [[ "$group" == "core" || "$include_optional" == "yes" || -e "$dir" ]]
 }
 
 # Main branch of a repo already in the ecosystem repo, as configured in repos.txt.
@@ -110,7 +111,7 @@ cmd_sync() {
 
   local cloned=0 updated=0 background=0 skipped=0 failed=0
   while read -r dir url group main; do
-    want_group "$group" "$include_optional" || continue
+    want_repo "$dir" "$group" "$include_optional" || continue
 
     if [[ ! -e "$dir/.git" ]]; then
       if [[ -e "$dir" ]]; then
@@ -416,6 +417,22 @@ slug() {
   tr '[:upper:]' '[:lower:]' <<< "$1" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//' | cut -c1-40 | sed -E 's/-+$//'
 }
 
+# Prints the section <heading> of the spec it reads.
+spec_section() {
+  awk -v heading="$1" '
+    /^##[[:space:]]/ { on = (index($0, heading) > 0); next }
+    /^#/ { on = 0 }
+    on
+  '
+}
+
+# Whether the spec of issue <n> says that it affects no repo ("- None: <where it is done>"), e.g.
+# a change of settings in a console.
+affects_no_repo() {
+  scripts/host.sh issue-get "$1" body | tr -d '\r' | spec_section "Affected repos" \
+    | grep -qiE '^[[:space:]]*[-*][[:space:]]+none([[:space:]:.,]|$)'
+}
+
 # Prints the branch of issue <n> and, on the next lines, the repos of the "Affected repos"
 # section of its spec, once each. Fails before anything is created if the issue does not
 # exist, its spec lists no repo, or names a repo that is not in repos.txt.
@@ -425,11 +442,8 @@ issue_branch() {
   body="$(scripts/host.sh issue-get "$n" body | tr -d '\r')" || return 1
   labels="$(scripts/host.sh issue-get "$n" labels)" || return 1
 
-  repos="$(awk '
-    /^##[[:space:]]+Affected repos/ { on = 1; next }
-    /^#/ { on = 0 }
-    on && /^[[:space:]]*[-*][[:space:]]+/ { sub(/^[[:space:]]*[-*][[:space:]]+/, ""); gsub(/`/, ""); print $1 }
-  ' <<< "$body" | sort -u)"
+  repos="$(spec_section "Affected repos" <<< "$body" \
+    | awk '/^[[:space:]]*[-*][[:space:]]+/ { sub(/^[[:space:]]*[-*][[:space:]]+/, ""); gsub(/`/, ""); print $1 }' | sort -u)"
   [[ -n "$repos" ]] \
     || { echo "!! The spec of issue #$n lists no repo under \"## Affected repos\" (see templates/spec.md)" >&2; return 1; }
 
@@ -511,7 +525,12 @@ cmd_verify() {
 cmd_apply() {
   warn_ecosystem
   need_issue apply "${1:-}"
+  if affects_no_repo "$1"; then
+    echo "!! The spec of issue #$1 affects no repo: there is nothing to build. Once it is done, run archive $1" >&2
+    exit 1
+  fi
   checkout_issue "$1" || exit 1
+  scripts/host.sh issue-assign-me "$1" || echo "   Could not assign issue #$1 to you: do it by hand"
   mkdir -p ".work/$1"
   exec scripts/agent.sh apply "$1" "Branch: $ISSUE_BRANCH" "Worktrees: $ISSUE_WORKTREES"
 }
@@ -636,22 +655,32 @@ cmd_review() {
   return "$code"
 }
 
+# Whether the spec of issue <n> names a sensitive area ("Sensitive area: <name>", not "none").
+touches_sensitive_area() {
+  scripts/host.sh issue-get "$1" body | tr -d '\r*' | spec_section "Contracts and sensitive areas" \
+    | grep -iE 'sensitive areas?:[[:space:]]*[^[:space:]]' | grep -qivE 'sensitive areas?:[[:space:]]*(none|no)([[:space:].,;]|$)'
+}
+
 # Only once every PR of the issue is merged: the agent writes the final summary (and opens the
 # docs/ PR if needed); then the summary is published, the issue closed and its worktrees,
 # branches and temporary files removed.
 cmd_archive() {
   warn_ecosystem
   need_issue archive "${1:-}"
-  local n="$1" out branch repos repo state _number url merged open problems=() summary
-  out="$(issue_branch "$n")" || exit 1
-  branch="${out%%$'\n'*}"; repos="${out#*$'\n'}"
+  local n="$1" out branch=none repos="" repo state number url merged open problems=() summary prs=() pr
+  if affects_no_repo "$n"; then
+    echo "   The spec of #$n affects no repo: there are no PRs to check"
+  else
+    out="$(issue_branch "$n")" || exit 1
+    branch="${out%%$'\n'*}"; repos="${out#*$'\n'}"
+  fi
 
   for repo in $repos; do
     merged=0; open=""
     out="$(scripts/host.sh pr-list "$repo" "$branch")" || { problems+=("$repo: its PRs could not be listed"); continue; }
-    while read -r state _number url; do
+    while read -r state number url; do
       case "$state" in
-        merged) merged=$((merged + 1)) ;;
+        merged) merged=$((merged + 1)); prs+=("$repo $number $url") ;;
         open) open+="${open:+, }$url" ;;
       esac
     done <<< "$out"
@@ -665,6 +694,15 @@ cmd_archive() {
     exit 1
   fi
 
+  # Approving the PR counts as the review by someone else that a sensitive area needs.
+  if touches_sensitive_area "$n"; then
+    for pr in ${prs[@]+"${prs[@]}"}; do
+      read -r repo number url <<< "$pr"
+      [[ "$(scripts/host.sh pr-approvals "$repo" "$number")" != 0 ]] \
+        || echo "!! #$n touches a sensitive area and $url was merged without an approval: check on the issue that someone else reviewed its spec" >&2
+    done
+  fi
+
   # An issue already closed (by hand, or archived before) is only cleaned up.
   local closed=""
   [[ "$(scripts/host.sh issue-get "$n" state)" == closed ]] && closed=yes
@@ -676,7 +714,7 @@ cmd_archive() {
     # In an agent's session it takes two runs: the first prints the instructions; once the agent
     # runs it again with the approved summary, it publishes it and closes the issue.
     if [[ "$AGENT_SESSION" != current || ! -s "$summary" ]]; then
-      scripts/agent.sh archive "$n" "Branch: $branch" "Repos: ${repos//$'\n'/ }" "Summary: $summary" || true
+      scripts/agent.sh archive "$n" "Branch: $branch" "Repos: $(paste -sd ' ' - <<< "${repos:-none}")" "Summary: $summary" || true
       [[ "$AGENT_SESSION" != current ]] || exit 0
     fi
     [[ -s "$summary" ]] || { echo "!! No summary in $summary: #$n is not closed and nothing is removed" >&2; exit 1; }
@@ -685,6 +723,11 @@ cmd_archive() {
   fi
 
   for repo in $repos; do remove_issue_branch "$repo" "$branch"; done
+  # The findings of verify and review outlive the issue, to see what fails in the workflow.
+  if [[ -s ".work/$n/findings.tsv" ]]; then
+    mkdir -p .work/retro
+    cat ".work/$n/findings.tsv" >> .work/retro/findings.tsv
+  fi
   rm -rf ".work/$n"
   [[ -n "$closed" ]] || echo "-> #$n closed, with the summary published"
 }
@@ -702,6 +745,10 @@ cmd_reject() {
     branch="${out%%$'\n'*}"; repos="${out#*$'\n'}"
   else
     echo "   The spec of #$n lists no valid repo: only the issue is closed"
+  fi
+  # The ecosystem repo is not in repos.txt, but may have the branch too (docs/, templates/...).
+  if [[ -n "$branch" ]] && { has_local_branch . "$branch" || has_remote_branch . "$branch"; }; then
+    repos+=$'\n.'
   fi
 
   for repo in $repos; do
@@ -735,12 +782,18 @@ cmd_reject() {
   echo "-> #$n rejected, with the reason published"
 }
 
+has_local_branch() { git -C "$1" show-ref --verify --quiet "refs/heads/$2" 2> /dev/null; }
+has_remote_branch() { git -C "$1" ls-remote --exit-code --heads origin "$2" > /dev/null 2>&1; }
+
 # Removes the worktree and the branch (local and remote) of an issue in a repo. A worktree
 # with uncommitted changes is kept, with its branch.
 remove_issue_branch() {
   local repo="$1" branch="$2" path main linked=""
   path="$(worktree_of "$repo" "$branch")"
   main="$(git -C "$repo" worktree list --porcelain | sed -n '1s/^worktree //p')"
+  if [[ "$path" == "$main" ]]; then
+    echo "   $repo: $branch is checked out in the main checkout ($main); it is kept"; return
+  fi
   if [[ -n "$path" ]]; then
     if [[ -n "$(git -C "$path" status --porcelain)" ]]; then
       echo "   $repo: $path has uncommitted changes; it is kept, with its branch"; return
@@ -756,7 +809,7 @@ remove_issue_branch() {
     [[ -z "$linked" ]] || ln -s "$main" "$repo"
   fi
   git -C "$main" branch -D "$branch" > /dev/null 2>&1 || true
-  if git -C "$main" ls-remote --exit-code --heads origin "$branch" > /dev/null 2>&1; then
+  if has_remote_branch "$main" "$branch"; then
     git -C "$main" push --quiet origin --delete "$branch"
   fi
   echo "-> $repo: removed the worktree and the branch $branch"
@@ -839,6 +892,14 @@ cmd_doctor() {
       warnings=$((warnings + 1))
     fi
   fi
+
+  # Without AGENTS.md the agent does not know the commands or the rules of the repo.
+  local repo _url group _main
+  while read -r repo _url group _main; do
+    [[ "$group" == core && -e "$repo/.git" && ! -f "$repo/AGENTS.md" ]] || continue
+    echo "   $repo: no AGENTS.md with its commands and rules (see templates/service-repo/)"
+    warnings=$((warnings + 1))
+  done < <(read_repos)
 
   local warning
   warning="$(ecosystem_warning)"

@@ -34,10 +34,10 @@ help: ## list of commands
 
 ## Repos and branches (bootstrap.sh)
 
-sync: ## clone missing repos and update every main branch
+sync: ## clone missing core repos and update the main branch of every repo you have
 	@./bootstrap.sh
 
-sync-all: ## same as sync, including optional repos
+sync-all: ## same as sync, cloning the optional repos too
 	@./bootstrap.sh --all
 
 status: ## branch and state of every repo and of its worktrees
