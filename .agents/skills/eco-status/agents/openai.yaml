@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-status"
+  short_description: "Branch and state of each repo"
+policy:
+  allow_implicit_invocation: true

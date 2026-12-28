@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-prune"
+  short_description: "Remove the merged worktrees"
+policy:
+  allow_implicit_invocation: false

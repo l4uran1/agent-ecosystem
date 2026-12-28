@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-rule"
+  short_description: "Turn a convention into a rule"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-sync"
+  short_description: "Clone and update the repos"
+policy:
+  allow_implicit_invocation: false
