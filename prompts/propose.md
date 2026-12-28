@@ -36,6 +36,19 @@ Write it in `<Draft>/spec.md`, following `templates/spec.md`:
 - *Contracts and sensitive areas*: what changes according to `docs/system-map.md` and
   `docs/product/sensitive-areas.md`, or "None".
 
+## Before showing it
+
+Go through the "Checklist for a spec" in `prompts/verify.md` as if you had not written the spec:
+it is the one `eco-verify` will apply. In particular:
+
+- Whatever the spec takes for granted about the current code, check it in the code and write down
+  in the draft folder the `file:line` that backs it. If you cannot find it, it is not a premise:
+  it is a question.
+- An open decision (where something is done, what a field is called, what happens in an edge
+  case): ask the person now, do not leave it for `eco-apply`.
+
+Fix what you find, and tell the person what you cannot settle yourself.
+
 ## Create the issue
 
 1. Show the spec to the person and wait until they approve it.

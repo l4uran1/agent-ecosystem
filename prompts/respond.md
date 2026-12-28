@@ -48,7 +48,8 @@ The person decides. If a change they accept contradicts the spec, follow "If the
 change" in `prompts/apply.md` before building it.
 
 Build the accepted changes with a test that fails first. Then commit and `git push`, without
-forcing.
+forcing. If a change touches what a test run by hand proved, run it again and write it down in
+`.work/<n>/evidence.md` with the new commit, as in `eco-apply`.
 
 ## The replies
 
