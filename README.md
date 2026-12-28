@@ -93,8 +93,12 @@ linked from `.claude/skills/`): type `/eco-<step> <arguments>` in Claude Code or
 agent: it prints its instructions and that same session follows them, so you can go from
 `explore` to `propose` to `apply` without leaving it. `eco-verify` and `eco-review` are the
 exception: they need eyes that did not write the spec or the code, so they open a separate
-session without a UI, and your session presents its report. The skills only start when you
-name them.
+session without a UI, and your session presents its report.
+
+There are also skills for the daily commands (`eco-sync`, `eco-sync-all`, `eco-status`,
+`eco-prune`, `eco-doctor`, `eco-tests`), and `eco-rule`, which turns a convention into a lint rule
+or a test: `/eco-rule <n>` after correcting the agent, or `/eco-rule <n> <convention>`. The skills
+that change something only start when you name them.
 
 <details>
 <summary><b>Bugs, spec changes, sensitive areas and dropping a change</b></summary>
@@ -199,7 +203,7 @@ context and the `make` commands. Tell your agent once, in a personal file git do
 In Codex, do not use `AGENTS.override.md`: it replaces `AGENTS.md`, and the agent loses the
 shared rules.
 
-The `eco-*` skills only start when you name them, so they do not get in your way. What holds
+The `eco-*` skills that change something only start when you name them, so they do not get in your way. What holds
 with any workflow is in `AGENTS.md`: among other things, that every change has an issue with
 its title on each PR, that someone else reviews the spec of a change to a sensitive area before
 it is built, and that you update `docs/system-map.md` when you change a contract.
@@ -212,7 +216,8 @@ your-ecosystem/                 ← this template
 ├── CLAUDE.md                   ← imports AGENTS.md for Claude Code
 ├── .claude/settings.json       ← Claude Code hooks: no writing in main checkouts, no debugging logs in commits
 ├── .ignore                     ← lets searches from the root find the code of the service repos
-├── .agents/skills/            ← one skill per workflow step (eco-*), linked from .claude/skills/
+├── .agents/skills/             ← one skill per workflow step and daily command (eco-*), linked from .claude/skills/
+├── .githooks/pre-commit        ← checks the conventions of this repo; make sync turns it on
 ├── bootstrap.sh                ← clones the repos, creates worktrees, runs the workflow
 ├── Makefile                    ← make shortcuts for bootstrap.sh and every repo
 ├── repos.txt                   ← list of service repos
@@ -259,8 +264,13 @@ which you can also run directly.
 | `make branch NAME=<branch> REPOS="<repo> ..."` | `./bootstrap.sh branch <branch> <repo>...` | Creates the branch in a worktree `<repo>/.worktrees/<branch>` of each repo, without touching its main checkout: from the remote branch if someone already pushed it, otherwise from the main branch. If the worktree already exists, says where. A `<repo>` that is a symbolic link is replaced by the worktree at that same path |
 | `make map-review` | `./bootstrap.sh map-review` | Your agent reviews `docs/system-map.md` against the code of every repo and opens a PR of the ecosystem repo (no issue). `make doctor` warns after 90 days |
 | `make doctor` | `./bootstrap.sh doctor` | Checks the ecosystem repo is filled in and set up: placeholders, TODOs, system map age, files left out, core repos without `AGENTS.md`, the git host CLI, `origin/HEAD`, and that it is on its main branch, up to date |
-| `make tests` | `./bootstrap.sh tests` | Runs the tests of `bootstrap.sh`, `scripts/` and the Makefile, and shellcheck if installed |
+| `make tests` | `./bootstrap.sh tests` | Runs the tests of `bootstrap.sh`, `scripts/`, the hooks, the conventions and the Makefile, and shellcheck if installed |
 | `make <repo>/<target>` | — | Runs `make <target>` in that repo from the root, e.g. `make api/test` |
+
+`make sync` also turns on the commit hook of the ecosystem repo, which checks its written
+conventions (`tests/conventions.test.sh`: skills linked and not started on their own, every step
+with its skill, every make target in `make help`). If you already have git hooks of your own
+there, it leaves them alone.
 
 `make sync` never deletes anything, never switches your branch and never touches your files:
 

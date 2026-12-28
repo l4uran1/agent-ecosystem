@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-tests"
+  short_description: "Run the tests of the ecosystem repo"
+policy:
+  allow_implicit_invocation: true

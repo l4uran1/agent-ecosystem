@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-doctor"
+  short_description: "Check the ecosystem repo is set up"
+policy:
+  allow_implicit_invocation: true

@@ -97,6 +97,18 @@ has_origin_head() {
   git -C "$ROOT" symbolic-ref --quiet refs/remotes/origin/HEAD > /dev/null
 }
 
+# Turns on .githooks/ in the ecosystem repo, unless the person already has hooks of their own
+# there: core.hooksPath would turn those off.
+enable_githooks() {
+  local hooks
+  [[ -e "$ROOT/.git" && -f "$ROOT/.githooks/pre-commit" ]] || return 0
+  ! git -C "$ROOT" config core.hooksPath > /dev/null || return 0
+  hooks="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)/hooks"
+  [[ -z "$(find "$hooks" -type f ! -name '*.sample' 2> /dev/null)" ]] || return 0
+  git -C "$ROOT" config core.hooksPath .githooks
+  echo "-> ecosystem repo: commit hook turned on (.githooks/pre-commit)"
+}
+
 cmd_sync() {
   local include_optional="no"
   [[ "${1:-}" == "--all" ]] && include_optional="yes"
@@ -108,6 +120,8 @@ cmd_sync() {
       echo "!! ecosystem repo: could not set origin/HEAD (git remote set-head origin --auto)"
     fi
   fi
+
+  enable_githooks
 
   local cloned=0 updated=0 background=0 skipped=0 failed=0
   while read -r dir url group main; do
@@ -944,7 +958,9 @@ cmd_tests() {
     [[ $code -ne 0 ]] || code=$status
   done
   if command -v shellcheck > /dev/null; then
-    shellcheck "$ROOT/bootstrap.sh" "$ROOT"/scripts/*.sh "$ROOT"/tests/*.test.sh || { [[ $code -ne 0 ]] || code=1; }
+    local files=("$ROOT/bootstrap.sh" "$ROOT"/scripts/*.sh "$ROOT"/tests/*.test.sh)
+    [[ ! -f "$ROOT/.githooks/pre-commit" ]] || files+=("$ROOT/.githooks/pre-commit")
+    shellcheck "${files[@]}" || { [[ $code -ne 0 ]] || code=1; }
   else
     echo "   shellcheck is not installed: lint skipped"
   fi

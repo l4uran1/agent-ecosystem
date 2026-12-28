@@ -1,0 +1,5 @@
+interface:
+  display_name: "eco-sync-all"
+  short_description: "Clone every repo, optional ones too"
+policy:
+  allow_implicit_invocation: false
