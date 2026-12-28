@@ -119,13 +119,24 @@ done
 
 # Fakes of the agents' CLIs for AGENT_SESSION=headless: they save their arguments.
 for name in claude codex agent other-agent; do
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/args"\necho done\n' "$TMP" > "$TMP/bin/$name"
+  # shellcheck disable=SC2016 # expanded by the fake, not here
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/args"\necho "${CLAUDE_CODE_DISABLE_AUTO_MEMORY:-}" > "%s/no-memory"\necho done\n' "$TMP" "$TMP" > "$TMP/bin/$name"
   chmod +x "$TMP/bin/$name"
 done
 headless() { rm -f "$TMP/args"; (cd /tmp && AGENT_SESSION=headless AGENT="$1" "$eco/scripts/agent.sh" explore > /dev/null); }
 headless claude
 check_output "headless claude: claude -p, without asking for permissions" 0 "^-p --permission-mode bypassPermissions WHAT TO DO IN EXPLORE" \
   bash -c "head -n 4 '$TMP/args' | paste -sd ' ' -"
+check_output "headless claude: without the person's automatic memory" 0 "^1$" cat "$TMP/no-memory"
+AGENT_MODEL_EXPLORE=opus AGENT_EFFORT_EXPLORE=high headless claude
+check_output "headless claude: the model and effort set for the step" 0 "^-p .* --model opus --effort high WHAT TO DO IN EXPLORE" \
+  bash -c "head -n 8 '$TMP/args' | paste -sd ' ' -"
+AGENT_MODEL_VERIFY=opus headless claude
+check_output "headless claude: ignores the model of another step" 1 "" grep -x -- --model "$TMP/args"
+printf 'AGENT_MODEL_EXPLORE = haiku  # cheap\nAGENT_EFFORT_EXPLORE = low\n' > "$TMP/models.mk"
+LOCAL_MK="$TMP/models.mk" headless claude
+check_output "headless claude: reads the model and effort from local.mk" 0 "--model haiku --effort low" \
+  bash -c "paste -sd ' ' - < '$TMP/args'"
 headless codex
 check_output "headless codex: codex exec, without asking for approvals" 0 "^exec$" head -n 1 "$TMP/args"
 check_output "headless codex: bypasses approvals and sandbox" 0 "^--dangerously-bypass-approvals-and-sandbox$" sed -n 2p "$TMP/args"
