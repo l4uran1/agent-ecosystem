@@ -22,6 +22,7 @@
 #   pr-close <repo> <number> <comment-file>
 #                                  comment on a PR of <repo> and close it
 #   check-auth                     check the CLI is installed and logged in
+#   login                          log in with the CLI, unless you already are
 #
 # Issues live in the ecosystem repo; PRs in each service repo (<repo> . is the ecosystem repo). GIT_HOST (environment or
 # local.mk) picks the CLI (gh or glab); by default, glab if the ecosystem repo's origin URL contains "gitlab", gh otherwise.
@@ -217,10 +218,17 @@ pr_close() {
   fi
 }
 
-check_auth() {
+check_installed() {
   command -v "$host" > /dev/null || die "$host is not installed"
   command -v jq > /dev/null || die "jq is not installed"
+}
+check_auth() {
+  check_installed
   "$host" auth status > /dev/null 2>&1 || die "$host is not logged in: run $host auth login"
+}
+login() {
+  check_installed
+  if "$host" auth status > /dev/null 2>&1; then echo "   $host is logged in"; else "$host" auth login; fi
 }
 
 cmd="${1:-}"; shift || true
@@ -237,5 +245,6 @@ case "$cmd" in
   pr-approvals) [[ $# -eq 2 ]] || usage; pr_approvals "$@" ;;
   pr-close) [[ $# -eq 3 ]] || usage; pr_close "$@" ;;
   check-auth) check_auth ;;
+  login) login ;;
   *) usage ;;
 esac

@@ -71,7 +71,7 @@ if [[ "$AGENT_SESSION" == current ]]; then
   exit 0
 fi
 
-[[ -n "${AGENT:-}" ]] || die "AGENT is not set. Create local.mk at the ecosystem root with:
+[[ -n "${AGENT:-}" ]] || die "AGENT is not set. Run make setup, or create local.mk at the ecosystem root with:
      AGENT = claude        # or codex, agent (Cursor), or another agent that takes a first message
      METHOD = default      # or openspec, superpowers"
 command -v "$AGENT" > /dev/null || die "AGENT=$AGENT is not installed"

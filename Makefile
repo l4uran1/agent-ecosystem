@@ -25,7 +25,7 @@ export AGENT AGENT_REVIEWER METHOD GIT_HOST
 
 REPO_DIRS := $(shell grep -vE '^[[:space:]]*(\#|$$)' repos.txt | awk '{print $$1}')
 
-.PHONY: help sync sync-all status prune branch explore propose verify apply review respond archive reject map-review doctor tests FORCE
+.PHONY: help setup sync sync-all status prune branch explore propose verify apply review respond archive reject map-review doctor tests FORCE
 
 help: ## list of commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ help: ## list of commands
 	@if [ -n "$(ENV_REPO)" ]; then printf "\033[36m%-20s\033[0m %s\n" "$(ENV_TARGETS)" "run in $(ENV_REPO) (development environment)"; fi
 
 ## Repos and branches (bootstrap.sh)
+
+setup: ## step by step, leave everything ready for you (local.mk, git host, repos)
+	@./bootstrap.sh setup
 
 sync: ## clone missing core repos and update the main branch of every repo you have
 	@./bootstrap.sh

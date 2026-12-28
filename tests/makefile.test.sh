@@ -71,6 +71,7 @@ expect_listed() {
 
 expect "sync runs bootstrap.sh" "bootstrap " sync
 expect "sync-all runs bootstrap.sh --all" "bootstrap --all" sync-all
+expect "setup runs bootstrap.sh setup" "bootstrap setup" setup
 expect "status runs bootstrap.sh status" "bootstrap status" status
 expect "prune runs bootstrap.sh prune" "bootstrap prune" prune
 expect "branch I=<n> creates the branches of an issue" "bootstrap branch 42" branch I=42
